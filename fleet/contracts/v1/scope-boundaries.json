@@ -1,0 +1,36 @@
+{
+  "readChainSummary": {"allow": {
+    "operator": {"match":["chainId"]},
+    "user-support": {"match":["chainId"]},
+    "read-only": {"match":["chainId"]}
+  }},
+  "topologyWrite": {"allow": {
+    "operator": {"match":["chainId"], "verified":["csrfValid"]}
+  }},
+  "enroll": {"allow": {
+    "invite": {"match":["nodeId"], "verified":["verifiedServerTLS","validOneUseInvite","verifiedCSR"]}
+  }},
+  "reportNeutralCapability": {"allow": {
+    "pending-node": {"match":["nodeId"]},
+    "unassigned-node": {"match":["nodeId"]}
+  }},
+  "ownAssignment": {"allow": {
+    "edge": {"match":["nodeId","chainId","assignmentId"], "fence":["agentIncarnation","generation"]},
+    "bridge": {"match":["nodeId","chainId","assignmentId"], "fence":["agentIncarnation","generation"]},
+    "real": {"match":["nodeId","chainId","assignmentId"], "fence":["agentIncarnation","generation"]}
+  }},
+  "realBusiness": {"allow": {
+    "real": {"match":["nodeId","chainId","assignmentId"], "fence":["agentIncarnation","generation"]}
+  }},
+  "executeApprovedPlan": {"allow": {
+    "executor": {"match":["nodeId","chainId","operationId"], "verified":["approvedPlan"]}
+  }},
+  "renderOwnFeed": {"allow": {
+    "feed-bearer": {"match":["subscriptionId"]}
+  }},
+  "readOwnCabinet": {"allow": {
+    "cabinet-subscriber": {"match":["accountId"]}
+  }},
+  "administerFinance": {"allow": {}},
+  "executeArbitraryShell": {"allow": {}}
+}
