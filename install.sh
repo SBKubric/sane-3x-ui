@@ -1170,114 +1170,217 @@ config_after_install() {
     ${xui_folder}/x-ui migrate
 }
 
-# ensure_amneziawg_current upgrades the AmneziaWG packages and says so when the
-# kernel module and the userspace tools disagree about their generation.
-#
-# The two halves come from one PPA but not always from one upstream commit: in
-# August 2026 the tools shipped 3.1 while the module was still 3.0. The panel
-# asks the tools what generation the host supports, wrote the 3.0 parameters
-# they advertise, and the module refused them — «awg setconf: Unable to modify
-# interface: Invalid argument», with the tunnel down and nothing in the log
-# naming the cause. Keeping both current is the only state that is coherent,
-# and when they still differ the operator needs to be told in words.
-#
-# Nothing here is fatal. A server whose PPA is unreachable keeps the AmneziaWG
-# it already has.
-ensure_amneziawg_current() {
-    command -v awg &>/dev/null || return 0
-    case "${release}" in
-        ubuntu | debian | armbian) ;;
-        *) return 0 ;;
+# Each script remains standalone (including bash <(curl ...)). Only fresh
+# panel installs use the private PPA; update.sh preserves existing AWG.
+amneziawg_ppa_suite() {
+    case "${release}:${VERSION_ID:-}:${VERSION_CODENAME:-}" in
+        # Upstream documents focal for Debian. Only opt in the two Debian
+        # versions in P238; require headers for the actual running kernel.
+        debian:12:bookworm | debian:13:trixie) echo focal ;;
+        # Stock Ubuntu 20.04 APT lacks the strict update option used below.
+        ubuntu:22.04:jammy | ubuntu:24.04:noble | ubuntu:26.04:resolute | ubuntu:26.10:stonking)
+            echo "$VERSION_CODENAME" ;;
+        *) return 1 ;;
     esac
-
-    local pkgs=() p
-    for p in amneziawg amneziawg-dkms amneziawg-tools; do
-        dpkg -s "$p" &>/dev/null && pkgs+=("$p")
-    done
-    [[ ${#pkgs[@]} -gt 0 ]] || return 0
-
-    echo -e "${green}Checking AmneziaWG for updates...${plain}"
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q &>/dev/null || true
-    # All of them in one transaction: upgrading the tools without the module is
-    # exactly the split this function exists to prevent.
-    apt-get install -y -q --only-upgrade "${pkgs[@]}" &>/dev/null || true
-
-    reload_amneziawg_module
-    warn_amneziawg_version_split
 }
 
-# reload_amneziawg_module swaps in a freshly built module without a reboot.
-#
-# A DKMS build lands on disk, but the running kernel goes on using the module it
-# already loaded — so an upgrade appears to do nothing until the machine is
-# restarted. Reloading is only safe while nothing is using it; when a tunnel is
-# up we say what is needed instead of tearing it down underneath the operator.
-reload_amneziawg_module() {
-    local users
-    users=$(lsmod 2>/dev/null | awk '$1 == "amneziawg" {print $3}')
-    [[ -n "$users" ]] || { modprobe amneziawg &>/dev/null || true; return 0; }
+# A loaded module and callable tools do not make a failed dpkg transaction
+# healthy. Packages absent from dpkg are valid for a manual installation.
+verify_amneziawg_package_state() {
+    local pkg records state error rc
+    for pkg in amneziawg amneziawg-dkms amneziawg-tools; do
+        if records=$(dpkg-query -W -f='${db:Status-Status} ${db:Status-Eflag}\n' "$pkg" 2>/dev/null); then
+            while read -r state error; do
+                case "$state:$error" in
+                    installed:ok | not-installed:ok | config-files:ok) ;;
+                    *)
+                        echo "AmneziaWG: package $pkg is $state ($error); repair dpkg/DKMS separately before retrying." >&2
+                        return 1
+                        ;;
+                esac
+            done <<< "$records"
+        else
+            rc=$?
+            if [[ "$rc" != 1 || -n "$records" ]]; then
+                echo "AmneziaWG: failed to query dpkg state for $pkg (exit $rc)." >&2
+                return 1
+            fi
+        fi
+    done
+}
 
-    if [[ "$users" == "0" ]]; then
-        modprobe -r amneziawg &>/dev/null && modprobe amneziawg &>/dev/null || true
+verify_amneziawg_runtime() {
+    local tools loaded
+    case "$release" in
+        ubuntu | debian | armbian) verify_amneziawg_package_state || return 1 ;;
+    esac
+    if ! tools=$(awg --version) || [[ -z "$tools" ]] || ! awg-quick --help >/dev/null 2>&1; then
+        echo "AmneziaWG: awg or awg-quick missing or not runnable." >&2
+        return 1
+    fi
+    # Do not reload a running module on legacy installations.
+    if ! loaded=$(cat /sys/module/amneziawg/version 2>/dev/null) || [[ -z "$loaded" ]]; then
+        if ! modprobe amneziawg || ! loaded=$(cat /sys/module/amneziawg/version) || [[ -z "$loaded" ]]; then
+            echo "AmneziaWG: could not verify the loaded kernel module; check DKMS, running kernel headers and module signing." >&2
+            return 1
+        fi
+    fi
+    printf 'AmneziaWG: loaded module %s; %s; awg-quick available.\n' "$loaded" "$tools"
+}
+
+# A partial manual/previous install is not a clean machine.
+amneziawg_existing_artifacts() {
+    local pkg pkg_status
+    if cat /sys/module/amneziawg/version >/dev/null 2>&1 || modinfo amneziawg >/dev/null 2>&1; then
+        echo 'existing kernel module'
         return 0
     fi
-    echo -e "${yellow}The AmneziaWG module is in use, so the running kernel keeps the old one.${plain}"
-    echo -e "${yellow}It is picked up on the next reboot, or after: awg-quick down awg0 && modprobe -r amneziawg && modprobe amneziawg${plain}"
+    for pkg in amneziawg amneziawg-dkms amneziawg-tools; do
+        if pkg_status=$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null); then
+            case "$pkg_status" in
+                not-installed | config-files) ;;
+                *) printf 'existing package %s (%s)\n' "$pkg" "$pkg_status"; return 0 ;;
+            esac
+        fi
+    done
+    return 1
 }
 
-# warn_amneziawg_version_split reports a module and tools that are not the same
-# generation, which the panel cannot tell from the outside.
-warn_amneziawg_version_split() {
-    local mod tools mod_gen tools_gen
-    mod=$(cat /sys/module/amneziawg/version 2>/dev/null ||
-        modinfo -F version amneziawg 2>/dev/null)
-    tools=$(awg --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)
-    [[ -n "$mod" && -n "$tools" ]] || return 0
+install_amneziawg_apt() {
+    (
+        set -o pipefail
+        local apt_dir="${1:-/etc/apt}" suite kernel work found file pkg artifact status
+        local -a distro_deps ppa_apt archives debs=()
+        local ppa="https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu"
+        local fingerprint="75C9DD72C799870E310542E24166F2C257290828"
+        local key_file="$apt_dir/keyrings/amnezia.gpg"
+        local source_file="$apt_dir/sources.list.d/amnezia.sources"
+        if ! suite=$(amneziawg_ppa_suite); then
+            echo "AmneziaWG: no automatic package route for ${release} ${VERSION_ID:-unknown} (${VERSION_CODENAME:-unknown}). Install it separately or explicitly use XUI_SKIP_AMNEZIAWG=1 for panel/WireGuard only." >&2
+            return 1
+        fi
+        if [[ -e "$source_file" || -L "$source_file" || -e "$key_file" || -L "$key_file" ]]; then
+            echo "AmneziaWG: $source_file or $key_file already exists; refusing to overwrite it. Repair the existing configuration separately." >&2
+            return 1
+        fi
+        for file in "$apt_dir/sources.list" "$apt_dir"/sources.list.d/*.list "$apt_dir"/sources.list.d/*.sources; do
+            [[ -f "$file" ]] || continue
+            if grep -Eiq '^[[:space:]]*[^#[:space:]].*ppa\.launchpad(content)?\.net/amnezia/ppa/ubuntu([/[:space:]]|$)' "$file"; then
+                echo "AmneziaWG: existing PPA entry in $file. Review or migrate it separately; this installer does not edit existing APT sources." >&2
+                return 1
+            fi
+        done
+        if artifact=$(amneziawg_existing_artifacts); then
+            echo "AmneziaWG: $artifact without a complete tools setup; repair it separately to preserve rollback." >&2
+            return 1
+        fi
+        if ! kernel=$(uname -r) || [[ -z "$kernel" ]]; then
+            echo 'AmneziaWG: failed to identify the running kernel for DKMS.' >&2
+            return 1
+        fi
+        # Use the system's existing APT trust policy before opening the PPA.
+        # The PPA's DKMS package needs dkms and perl:any, and the tools need
+        # libc6; versioned constraints are checked by the PPA-only APT solver.
+        distro_deps=(gnupg kmod dkms perl libc6 "linux-headers-$kernel")
+        if ! apt-get install -y -q --no-remove --no-upgrade "${distro_deps[@]}"; then
+            echo "AmneziaWG: failed to install distro prerequisites for running kernel $kernel." >&2
+            return 1
+        fi
+        for pkg in "${distro_deps[@]}"; do
+            if ! found=$(dpkg-query -W -f='${db:Status-Status} ${db:Status-Eflag}\n' "$pkg") ||
+                ! grep -Fxq 'installed ok' <<< "$found"; then
+                echo "AmneziaWG: distro prerequisite $pkg is not configured; refusing to install AWG packages." >&2
+                return 1
+            fi
+        done
 
-    # Compare major.minor only: the trailing build date moves on its own.
-    mod_gen=$(echo "$mod" | cut -d. -f1,2)
-    tools_gen=$(echo "$tools" | cut -d. -f1,2)
-    [[ "$mod_gen" == "$tools_gen" ]] && return 0
+        # Never publish the PPA into APT's normal source paths. Download only
+        # with private APT lists/cache; remove them even after success.
+        if ! work=$(mktemp -d "$apt_dir/.xui-awg.XXXXXXXX"); then
+            echo "AmneziaWG: could not create APT staging directory." >&2
+            return 1
+        fi
+        trap '
+            status=$?
+            if ! rm -rf -- "$work"; then
+                echo "AmneziaWG: could not remove private APT staging directory $work." >&2
+                [[ "$status" != 0 ]] || status=1
+            fi
+            exit "$status"
+        ' EXIT
+        trap 'echo "AmneziaWG: package setup interrupted (HUP)." >&2; exit 129' HUP
+        trap 'echo "AmneziaWG: package setup interrupted (INT)." >&2; exit 130' INT
+        trap 'echo "AmneziaWG: package setup interrupted (TERM)." >&2; exit 143' TERM
 
-    echo -e "${yellow}AmneziaWG halves are out of step: kernel module ${mod}, tools ${tools}.${plain}"
-    echo -e "${yellow}The panel offers whatever the older half supports, so the tunnel keeps working —${plain}"
-    echo -e "${yellow}but the newer features stay off until both are on the same generation.${plain}"
-}
-
-# prune_stale_amneziawg_dkms drops every amneziawg build in the DKMS tree except
-# the newest one.
-#
-# Upgrading the package normally removes its own predecessor, but a version left
-# behind by an interrupted upgrade — or a module someone built by hand before
-# the panel was installed — stays in the tree, gets rebuilt for every new kernel
-# from then on, and leaves two amneziawg.ko for depmod to choose between. The
-# symptom is a tunnel that works until a kernel update and then loads the wrong
-# module.
-prune_stale_amneziawg_dkms() {
-    command -v dkms &>/dev/null || return 0
-
-    local versions count newest
-    # dkms 2.x prints "amneziawg, 1.0.0, <kernel>, ..."; 3.x prints
-    # "amneziawg/1.0.0, <kernel>, ...". Both reduce to the version alone.
-    versions=$(dkms status amneziawg 2>/dev/null |
-        sed -E 's#^amneziawg[/,][[:space:]]*([^,]+),.*#\1#' | sort -Vu)
-    count=$(echo "$versions" | grep -c '[^[:space:]]')
-    [[ "$count" -gt 1 ]] || return 0
-
-    newest=$(echo "$versions" | tail -n1)
-    echo -e "${yellow}Several amneziawg versions found in the DKMS tree, keeping ${newest}:${plain}"
-    while read -r v; do
-        [[ -n "$v" && "$v" != "$newest" ]] || continue
-        echo -e "${yellow}  removing amneziawg/${v}${plain}"
-        dkms remove "amneziawg/${v}" --all &>/dev/null ||
-            dkms remove -m amneziawg -v "${v}" --all &>/dev/null || true
-    done <<<"$versions"
-    depmod -a &>/dev/null || true
+        key_file="$work/amnezia.gpg"
+        source_file="$work/amnezia.sources"
+        # APT manages the sandbox-writable partial/ directories itself.
+        if ! chmod 0755 "$work" || ! mkdir -m 0700 -- "$work/gpg" ||
+            ! (umask 022; mkdir -- "$work/lists" "$work/archives" "$work/empty"); then
+            echo "AmneziaWG: could not prepare private APT directories." >&2
+            return 1
+        fi
+        if ! curl --disable --fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 60 \
+            "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${fingerprint}" > "$work/armored"; then
+            echo "AmneziaWG: could not download the PPA signing key." >&2
+            return 1
+        fi
+        if ! found=$(gpg --no-options --homedir "$work/gpg" --batch --with-colons --show-keys "$work/armored" |
+            awk -F: '$1 == "pub" { count++; primary=1; next }
+                     $1 == "sub" { primary=0 }
+                     $1 == "fpr" && primary { print $10; primary=0 }
+                     END { if (count != 1) exit 1 }') || [[ "$found" != "$fingerprint" ]]; then
+            echo "AmneziaWG: unexpected PPA signing key (expected $fingerprint)." >&2
+            return 1
+        fi
+        if ! gpg --no-options --homedir "$work/gpg" --batch --dearmor < "$work/armored" > "$key_file" ||
+            ! printf 'Types: deb\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: %s %s\n' \
+                "$ppa" "$suite" "$key_file" "$fingerprint" > "$source_file" ||
+            ! chmod 0644 "$key_file" "$source_file"; then
+            echo "AmneziaWG: could not create the scoped APT source and keyring." >&2
+            return 1
+        fi
+        ppa_apt=(
+            -o "Dir::Etc::sourcelist=$source_file" -o "Dir::Etc::sourceparts=$work/empty"
+            -o "Dir::State::lists=$work/lists" -o "Dir::Cache::archives=$work/archives"
+            -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
+            -o "Dir::Etc::preferences=$work/empty/preferences" -o "Dir::Etc::preferencesparts=$work/empty"
+            -o APT::Default-Release= -o APT::Get::AllowUnauthenticated=false
+            -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowWeakRepositories=false
+            -o Acquire::AllowDowngradeToInsecureRepositories=false
+        )
+        if ! apt-get "${ppa_apt[@]}" --error-on=any update -q ||
+            ! apt-get "${ppa_apt[@]}" --download-only --no-install-recommends --no-remove -y install amneziawg-dkms amneziawg-tools; then
+            echo "AmneziaWG: authenticated PPA index refresh or archive download failed." >&2
+            return 1
+        fi
+        shopt -s nullglob
+        for pkg in amneziawg-dkms amneziawg-tools; do
+            archives=("$work/archives/${pkg}_"*.deb)
+            if [[ "${#archives[@]}" != 1 || ! -f "${archives[0]}" || -L "${archives[0]}" ]] ||
+                ! found=$(dpkg-deb --field "${archives[0]}" Package) || [[ "$found" != "$pkg" ]]; then
+                echo "AmneziaWG: missing or unexpected authenticated archive for $pkg." >&2
+                return 1
+            fi
+            debs+=("${archives[0]}")
+        done
+        archives=("$work/archives/"*.deb)
+        if [[ "${#archives[@]}" != "${#debs[@]}" ]]; then
+            printf 'AmneziaWG: unexpected dependency archive(s) in the PPA transaction; no AWG packages installed: %s\n' "${archives[*]##*/}" >&2
+            return 1
+        fi
+        # Install these exact files, not a same-version alternative from a
+        # different system APT source or archive cache.
+        if ! dpkg --refuse-downgrade --install "${debs[@]}"; then
+            echo "AmneziaWG: local PPA package installation failed; check dpkg/DKMS before retrying." >&2
+            return 1
+        fi
+        verify_amneziawg_runtime
+    )
 }
 
 install_amneziawg() {
-    echo -e "${green}Installing AmneziaWG...${plain}"
+    echo -e "${green}Checking AmneziaWG setup...${plain}"
 
     # Install ndppd for IPv6 NDP proxy (needed for native public IPv6 to clients)
     install_ndppd() {
@@ -1309,56 +1412,33 @@ install_amneziawg() {
     export DEBIAN_FRONTEND=noninteractive
     export DEBCONF_NONINTERACTIVE_SEEN=true
 
-    # Try to install AmneziaWG kernel module + tools
-    # Method 1: official AmneziaVPN apt repo (Debian/Ubuntu)
-    if [[ "${release}" == "ubuntu" || "${release}" == "debian" || "${release}" == "armbian" ]]; then
-        if ! command -v awg &>/dev/null; then
-            # Pre-flight check: Launchpad PPA host is frequently blocked by
-            # hosting providers (especially Russian VPS). Probe before adding
-            # the PPA so the user gets a clear "skip or abort" prompt instead
-            # of waiting through several apt timeouts.
-            if ! check_url_or_skip "https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/dists/focal/Release" "AmneziaWG (ppa.launchpadcontent.net)"; then
-                echo -e "${yellow}AmneziaWG installation skipped — install it manually later if needed:${plain}"
-                echo -e "${yellow}  https://github.com/amnezia-vpn/amneziawg-linux-kernel-module${plain}"
-                install_ndppd
-                return
-            fi
-            echo -e "${yellow}Installing amneziawg from ppa:amnezia/ppa...${plain}"
-            apt-get install -y -q software-properties-common python3-launchpadlib gnupg2 linux-headers-$(uname -r) 2>/dev/null || true
-            # Ensure deb-src is present (required for PPA DKMS build)
-            if ! grep -q "^deb-src" /etc/apt/sources.list 2>/dev/null; then
-                grep "^deb " /etc/apt/sources.list | sed 's/^deb /deb-src /' >> /etc/apt/sources.list
-            fi
-            if [[ "${release}" == "ubuntu" ]]; then
-                add-apt-repository -y ppa:amnezia/ppa 2>/dev/null && \
-                apt-get update -q && \
-                apt-get install -y amneziawg && \
-                echo -e "${green}AmneziaWG installed successfully via PPA.${plain}" || \
-                echo -e "${red}PPA install failed. Install amneziawg manually: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module${plain}"
-            elif [[ "${release}" == "debian" || "${release}" == "armbian" ]]; then
-                apt-key adv --keyserver keyserver.ubuntu.com --recv-keys 57290828 2>/dev/null || true
-                echo "deb https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu focal main" >> /etc/apt/sources.list
-                echo "deb-src https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu focal main" >> /etc/apt/sources.list
-                apt-get update -q && \
-                apt-get install -y amneziawg && \
-                echo -e "${green}AmneziaWG installed successfully.${plain}" || \
-                echo -e "${red}Install failed. Install amneziawg manually: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module${plain}"
-            fi
-            if ! command -v awg &>/dev/null; then
-                echo -e "${yellow}Warning: 'awg' binary not found after installation.${plain}"
-                echo -e "${yellow}The panel will work but the tunnel will not start until you install amneziawg manually.${plain}"
-                echo -e "${yellow}See: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module${plain}"
-            fi
-            # Load kernel module immediately without requiring reboot
-            modprobe amneziawg 2>/dev/null || true
-        else
-            echo -e "${green}AmneziaWG (awg) already installed.${plain}"
-            # Already installed is not the same as up to date. Skipping here is
-            # how a server sat for a month on a kernel module older than its own
-            # tools, with the tunnel refusing to come up.
-            ensure_amneziawg_current
-        fi
+    if [[ "${XUI_SKIP_AMNEZIAWG:-}" == "1" ]]; then
+        echo -e "${yellow}AmneziaWG setup explicitly skipped (XUI_SKIP_AMNEZIAWG=1).${plain}"
         install_ndppd
+        enable_ipv6_forwarding
+        return 0
+    fi
+    local apt_family=0 artifact
+    case "$release" in ubuntu | debian | armbian) apt_family=1 ;; esac
+    if command -v awg &>/dev/null || command -v awg-quick &>/dev/null; then
+        verify_amneziawg_runtime || return 1
+        install_ndppd
+        enable_ipv6_forwarding
+        return 0
+    elif [[ "${xui_reinstall:-0}" == "1" ]]; then
+        if [[ "$apt_family" == 1 ]] && artifact=$(amneziawg_existing_artifacts); then
+            echo "AmneziaWG: $artifact without tools on reinstall; repair it separately or explicitly use XUI_SKIP_AMNEZIAWG=1." >&2
+            return 1
+        fi
+        echo -e "${yellow}Existing panel has no AWG tools; not adding AmneziaWG during reinstall.${plain}"
+        install_ndppd
+        enable_ipv6_forwarding
+        return 0
+    elif [[ "$apt_family" == 1 ]]; then
+        install_amneziawg_apt || return 1
+        install_ndppd
+        enable_ipv6_forwarding
+        return 0
     # Method 2: other distros — try to install wireguard as fallback
     elif [[ "${release}" == "fedora" || "${release}" == "rhel" || "${release}" == "almalinux" || "${release}" == "rocky" || "${release}" == "ol" ]]; then
         if ! command -v awg &>/dev/null; then
@@ -1391,7 +1471,6 @@ install_amneziawg() {
         echo -e "${yellow}See: https://github.com/amnezia-vpn/amneziawg-linux-kernel-module${plain}"
     fi
 
-    prune_stale_amneziawg_dkms
     enable_ipv6_forwarding
 }
 
@@ -2580,7 +2659,9 @@ install_x-ui_finalize() {
     fi
 
     config_after_install
-    config_awg_defaults
+    if [[ "${XUI_SKIP_AMNEZIAWG:-}" != "1" && "${xui_reinstall:-0}" != "1" ]]; then
+        config_awg_defaults
+    fi
     config_wg_defaults
 
     # Etckeeper compatibility
@@ -2873,7 +2954,9 @@ check_existing_install() {
     # If 3AX-UI is already installed, offer to update instead of reinstalling
     # over the top (running the installer again otherwise stops the panel and
     # overwrites the binary). Default (Enter) switches to the update script.
-    if [[ -f /usr/bin/x-ui || -f "${xui_folder}/x-ui" ]]; then
+    xui_reinstall=0
+    if [[ -f /usr/bin/x-ui || -f "${xui_folder}/x-ui" || -f /etc/x-ui/x-ui.db ]]; then
+        xui_reinstall=1
         echo -e "${yellow}3AX-UI is already installed on this system.${plain}"
         echo -e "Running the installer again stops the panel and overwrites the binary."
 
@@ -3554,7 +3637,7 @@ if [[ "${XUI_PROXY_MODE:-}" == "1" ]]; then
 else
     prompt_debug_mode
     install_base
-    install_amneziawg
+    install_amneziawg || exit $?
     install_wireguard_native
     install_nginx
     front_wants_fail2ban && install_fail2ban

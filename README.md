@@ -584,6 +584,7 @@ See the repo above, the [monitoring panel spec](https://github.com/SBKubric/3ax-
 ## Server requirements
 
 - **OS:** Ubuntu 22.04+ / Debian 11+
+  - Automatic AmneziaWG package setup on Debian is limited to Debian 12 and 13. On Debian 11, use a working AmneziaWG installation you manage separately, or set `XUI_SKIP_AMNEZIAWG=1` for panel/WireGuard only. See the [installer runbook](docs/runbooks/installer-amneziawg.md).
 - **Linux kernel:** 5.6+ (for built-in WireGuard), or an installed AmneziaWG DKMS module
 - **RAM:** 1024 MB or more
 - **Architecture:** amd64 / arm64 (multi-user MTProto is available only on these; on other arches MTProto runs in single-secret mode)
