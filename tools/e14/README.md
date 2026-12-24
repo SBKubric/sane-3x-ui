@@ -2,7 +2,7 @@
 
 [Scheduler v2 and ownership](https://github.com/SBKubric/sane-3x-ui/issues/294#issuecomment-8042272279) · [Immutable B0 and incoming PR heads](https://github.com/SBKubric/sane-3x-ui/issues/310#issuecomment-8042261898).
 
-PRs to `integration/e14` in the panel test the proposed merge against the
+PRs to `feat-multiple-routes` in the panel test the proposed merge against the
 reviewed monitoring and orchestrator commits in `.github/workflows/e14-smoke.yml`.
 Start at B0. For a new pair, update the two full `ref` SHAs by reviewed PR;
 never treat a moving branch or the historical B0 checks as candidate evidence.

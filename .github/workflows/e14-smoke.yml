@@ -2,7 +2,7 @@ name: E14 cross-repo smoke
 
 on:
   pull_request:
-    branches: [integration/e14]
+    branches: [feat-multiple-routes]
 
 permissions:
   contents: read
