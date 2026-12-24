@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/fc/finance.schema.json",
+  "title": "FC v1 subscriber finance projection",
+  "description": "Reference a named definition. This catalog is not an endpoint or a private finance schema.",
+  "not": {},
+  "$defs": {
+    "Period": {
+      "type": "string",
+      "pattern": "^(?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])(?![\\s\\S])",
+      "description": "Reporting month YYYY-MM in the configured operator timezone, not the UTC month of publication."
+    },
+    "PublishedFinance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["period", "currency", "coveragePercent", "deficitMinor", "status", "publishedAt", "revision"],
+      "properties": {
+        "period": {"$ref": "#/$defs/Period"},
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}(?![\\s\\S])",
+          "description": "Configured reporting currency (canonical ISO 4217 code); registry membership is checked at configuration, not here."
+        },
+        "coveragePercent": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
+        "deficitMinor": {"$ref": "../common.schema.json#/$defs/UnsignedDecimal", "description": "Nonnegative deficit in the configured currency's minor units, as an exact decimal string."},
+        "status": {"enum": ["UNDERFUNDED", "COVERED", "NO_EXPENSES"]},
+        "publishedAt": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+        "revision": {"$ref": "../common.schema.json#/$defs/Revision", "not": {"const": "0"}, "description": "Per-period publication revision, never draft or ledger revision."}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "UNDERFUNDED"}}},
+          "then": {"properties": {"coveragePercent": {"type": "integer", "maximum": 99}, "deficitMinor": {"not": {"const": "0"}}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "COVERED"}}},
+          "then": {"properties": {"coveragePercent": {"const": 100}, "deficitMinor": {"const": "0"}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "NO_EXPENSES"}}},
+          "then": {"properties": {"coveragePercent": {"type": "null"}, "deficitMinor": {"const": "0"}}}
+        }
+      ]
+    },
+    "CurrentFinance": {
+      "description": "Authorized current-month value. An object must match the service's independently resolved current period and active publication. Null means no current value, never a zero-valued measurement or a previous month's publication. These context rules are enforced by the read adapter, not by JSON Schema.",
+      "oneOf": [{"$ref": "#/$defs/PublishedFinance"}, {"type": "null"}]
+    }
+  }
+}
