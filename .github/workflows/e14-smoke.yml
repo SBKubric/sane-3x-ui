@@ -1,0 +1,47 @@
+name: E14 cross-repo smoke
+
+on:
+  pull_request:
+    branches: [integration/e14]
+
+permissions:
+  contents: read
+
+jobs:
+  contract3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Panel candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: panel
+          persist-credentials: false
+      - name: Monitoring candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: SBKubric/sane-3x-ui-monitoring
+          ref: f8a2f6e11418818fd6a20e98c48d38633de2955d
+          path: monitoring
+          persist-credentials: false
+      - name: Orchestrator CLI consumer only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: SBKubric/sane-3x-ui-orchestrator
+          ref: 772fb2aa0bfe9fb11369d1e321bfac9bb996c7ab
+          path: orchestrator
+          persist-credentials: false
+          sparse-checkout: roles/panel/tasks/monitoring.yml
+          sparse-checkout-cone-mode: false
+      - name: Compare source declarations and stub routes
+        env:
+          E14_MON: monitoring
+          E14_ORCH: orchestrator
+        run: python3 panel/tools/e14/test_contract.py
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: monitoring/go.mod
+          cache: false
+      - name: Run existing client and stub tests (not live M95)
+        working-directory: monitoring
+        run: go test -mod=readonly -race -count=1 -timeout=3m ./internal/panel ./internal/panel/paneltest
