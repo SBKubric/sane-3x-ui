@@ -13,8 +13,8 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 	if !strings.HasPrefix(sql, "BEGIN ISOLATION LEVEL READ COMMITTED;\n") || !strings.HasSuffix(sql, "\nCOMMIT;\n") {
 		t.Fatal("expected one explicit READ COMMITTED transaction")
 	}
-	if !strings.Contains(sql, createFleetCoreSQL) || !strings.Contains(sql, "fleet_core.schema_migrations") {
-		t.Fatal("transaction must include registered 0001 SQL and fleet_core bookkeeping")
+	if !strings.Contains(sql, createFleetCoreSQL) || !strings.Contains(sql, createOperationLogSQL) || !strings.Contains(sql, "fleet_core.schema_migrations") {
+		t.Fatal("transaction must include registered 0001 and 0002 SQL and fleet_core bookkeeping")
 	}
 	if again, err := RegisteredBootstrapSQL(); err != nil || again != sql {
 		t.Fatalf("render is not deterministic: %v", err)
