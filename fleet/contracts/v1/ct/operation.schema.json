@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/ct/operation.schema.json",
+  "title": "Fleet managed v1 CT edge move and rollback",
+  "not": {},
+  "$defs": {
+    "MoveRequest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["targetChainId", "targetRole", "targetActivation", "expectedSourceRevision", "expectedTargetRevision"],
+      "properties": {
+        "targetChainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "targetRole": {"const": "EDGE"}, "targetActivation": {"const": "STANDBY"},
+        "sourceReplacementNodeId": {"$ref": "../common.schema.json#/$defs/NodeId"},
+        "expectedSourceRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "expectedTargetRevision": {"$ref": "../common.schema.json#/$defs/Revision"}
+      }
+    },
+    "MovePhase": {
+      "enum": ["PLAN", "RESERVED", "STAGED", "SOURCE_REPLACED", "SOURCE_STOPPED", "SOURCE_FENCED", "TARGET_APPLIED", "TARGET_VERIFIED", "COMMITTED"]
+    },
+    "OperationStatus": {
+      "enum": ["PENDING", "RUNNING", "SUCCEEDED", "FAILED", "PAUSED", "QUARANTINED", "CANCELLED"]
+    },
+    "Step": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "status", "startedAt", "finishedAt"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "status": {"$ref": "#/$defs/OperationStatus"},
+        "startedAt": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Timestamp"}, {"type": "null"}]},
+        "finishedAt": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Timestamp"}, {"type": "null"}]},
+        "errorCode": {"$ref": "../common.schema.json#/$defs/ErrorCode"}
+      }
+    },
+    "MoveOperation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operationId", "kind", "phase", "status", "desiredRevision", "steps", "retryable", "canAbort", "canRollback"],
+      "properties": {
+        "operationId": {"$ref": "../common.schema.json#/$defs/OperationId"},
+        "kind": {"enum": ["EDGE_MOVE", "EDGE_MOVE_ROLLBACK"]},
+        "phase": {"$ref": "#/$defs/MovePhase", "description": "Last durable milestone reached; a failed step does not advance it."},
+        "status": {"$ref": "#/$defs/OperationStatus"},
+        "desiredRevision": {"$ref": "../common.schema.json#/$defs/Revision", "description": "Target chain intent revision for this operation, not a substitute for either request CAS or operation If-Match."},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/Step"}},
+        "retryable": {"type": "boolean"}, "canAbort": {"type": "boolean"}, "canRollback": {"type": "boolean"}
+      },
+      "allOf": [
+        {"if": {"properties": {"phase": {"const": "COMMITTED"}}}, "then": {"properties": {"status": {"const": "SUCCEEDED"}, "canAbort": {"const": false}}}},
+        {"if": {"properties": {"status": {"const": "SUCCEEDED"}}}, "then": {"properties": {"phase": {"const": "COMMITTED"}}}},
+        {"if": {"properties": {"phase": {"enum": ["SOURCE_STOPPED", "SOURCE_FENCED", "TARGET_APPLIED", "TARGET_VERIFIED"]}}}, "then": {"properties": {"canAbort": {"const": false}}}},
+        {"if": {"properties": {"status": {"enum": ["QUARANTINED", "CANCELLED"]}}}, "then": {"properties": {"canAbort": {"const": false}}}}
+      ]
+    }
+  }
+}
