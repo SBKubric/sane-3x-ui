@@ -1,0 +1,65 @@
+{
+  "schema": "w08a-v1",
+  "origin": "synthetic",
+  "run": "run-1",
+  "clock": "clock-1",
+  "candidate": "candidate-1",
+  "subject": "subject-1",
+  "method": "method-1",
+  "sources": {
+    "topology": "source-1",
+    "fault": "source-2",
+    "probe": "source-3"
+  },
+  "plan": {"at_ms": 10, "max_gap_ms": 70, "evidence": {"source": "source-1", "record": "record-1", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+  "paths": {
+    "A": {"domain": "domain-1", "edge": "node-1", "bridge": "node-2", "real": "node-3", "client": "client-1", "profile": "profile-1"},
+    "B": {"domain": "domain-2", "edge": "node-4", "bridge": "node-5", "real": "node-6", "client": "client-2", "profile": "profile-2"}
+  },
+  "rounds": [
+    {
+      "baseline": {
+        "A": {"start_ms": 50, "end_ms": 60, "attempt": "attempt-1", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-1", "node-2", "node-3"], "evidence": {"source": "source-3", "record": "record-2", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+        "B": {"start_ms": 53, "end_ms": 64, "attempt": "attempt-2", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-4", "node-5", "node-6"], "evidence": {"source": "source-3", "record": "record-3", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+      },
+      "apply": {"at_ms": 80, "chain": "A", "edge": "node-1", "bridge": "node-2", "link_state": "down", "evidence": {"source": "source-2", "record": "record-4", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+      "during": [
+        {
+          "A": {"start_ms": 90, "end_ms": 110, "attempt": "attempt-3", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "down", "nodes": ["node-1"], "evidence": {"source": "source-3", "record": "record-5", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+          "B": {"start_ms": 95, "end_ms": 112, "attempt": "attempt-4", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-4", "node-5", "node-6"], "evidence": {"source": "source-3", "record": "record-6", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+        },
+        {
+          "A": {"start_ms": 125, "end_ms": 145, "attempt": "attempt-5", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "down", "nodes": ["node-1"], "evidence": {"source": "source-3", "record": "record-7", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+          "B": {"start_ms": 130, "end_ms": 148, "attempt": "attempt-6", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-4", "node-5", "node-6"], "evidence": {"source": "source-3", "record": "record-8", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+        }
+      ],
+      "restore": {"at_ms": 210, "chain": "A", "edge": "node-1", "bridge": "node-2", "link_state": "up", "evidence": {"source": "source-2", "record": "record-9", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+      "recovery": {
+        "A": {"start_ms": 225, "end_ms": 240, "attempt": "attempt-7", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-1", "node-2", "node-3"], "evidence": {"source": "source-3", "record": "record-10", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+        "B": {"start_ms": 230, "end_ms": 245, "attempt": "attempt-8", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-4", "node-5", "node-6"], "evidence": {"source": "source-3", "record": "record-11", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+      }
+    },
+    {
+      "baseline": {
+        "A": {"start_ms": 270, "end_ms": 291, "attempt": "attempt-9", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-1", "node-2", "node-3"], "evidence": {"source": "source-3", "record": "record-12", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+        "B": {"start_ms": 275, "end_ms": 295, "attempt": "attempt-10", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-4", "node-5", "node-6"], "evidence": {"source": "source-3", "record": "record-13", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+      },
+      "apply": {"at_ms": 310, "chain": "B", "edge": "node-4", "bridge": "node-5", "link_state": "down", "evidence": {"source": "source-2", "record": "record-14", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+      "during": [
+        {
+          "A": {"start_ms": 320, "end_ms": 341, "attempt": "attempt-11", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-1", "node-2", "node-3"], "evidence": {"source": "source-3", "record": "record-15", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+          "B": {"start_ms": 325, "end_ms": 345, "attempt": "attempt-12", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "down", "nodes": ["node-4"], "evidence": {"source": "source-3", "record": "record-16", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+        },
+        {
+          "A": {"start_ms": 360, "end_ms": 382, "attempt": "attempt-13", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-1", "node-2", "node-3"], "evidence": {"source": "source-3", "record": "record-17", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+          "B": {"start_ms": 365, "end_ms": 388, "attempt": "attempt-14", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "down", "nodes": ["node-4"], "evidence": {"source": "source-3", "record": "record-18", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+        }
+      ],
+      "restore": {"at_ms": 410, "chain": "B", "edge": "node-4", "bridge": "node-5", "link_state": "up", "evidence": {"source": "source-2", "record": "record-19", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+      "recovery": {
+        "A": {"start_ms": 423, "end_ms": 440, "attempt": "attempt-15", "subject": "subject-1", "client": "client-1", "profile": "profile-1", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-1", "node-2", "node-3"], "evidence": {"source": "source-3", "record": "record-20", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}},
+        "B": {"start_ms": 425, "end_ms": 445, "attempt": "attempt-16", "subject": "subject-1", "client": "client-2", "profile": "profile-2", "method": "method-1", "refresh_count": 1, "state": "up", "nodes": ["node-4", "node-5", "node-6"], "evidence": {"source": "source-3", "record": "record-21", "run": "run-1", "clock": "clock-1", "origin": "synthetic"}}
+      }
+    }
+  ]
+}
