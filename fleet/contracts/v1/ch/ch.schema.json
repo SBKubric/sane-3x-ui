@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/ch/ch.schema.json",
+  "title": "Fleet managed v1 health and capability contract (CH)",
+  "description": "Draft E00 slice for coordinator review. Reference a named definition; the catalog is not a wire document.",
+  "not": {},
+  "$defs": {
+    "Timestamp": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+    "NullableTimestamp": {"oneOf": [{"$ref": "#/$defs/Timestamp"}, {"type": "null"}]},
+    "NullableRevision": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Revision"}, {"type": "null"}]},
+    "Observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "observedAt", "reason"],
+      "properties": {
+        "value": true,
+        "observedAt": {"$ref": "#/$defs/NullableTimestamp"},
+        "reason": {"enum": [null, "NO_SAMPLE", "UNTRUSTED_SAMPLE", "STALE_SAMPLE"]}
+      },
+      "if": {"properties": {"value": {"type": "null"}}},
+      "then": {
+        "if": {"properties": {"reason": {"const": "STALE_SAMPLE"}}},
+        "then": {"properties": {"observedAt": {"$ref": "#/$defs/Timestamp"}}},
+        "else": {"properties": {"observedAt": {"type": "null"}, "reason": {"enum": ["NO_SAMPLE", "UNTRUSTED_SAMPLE"]}}}
+      },
+      "else": {"properties": {"observedAt": {"$ref": "#/$defs/Timestamp"}, "reason": {"type": "null"}}}
+    },
+    "RegionObservation": {
+      "description": "Country of independently verified public egress, not an expected label, host location, or address.",
+      "allOf": [
+        {"$ref": "#/$defs/Observation"},
+        {"properties": {"value": {"type": ["string", "null"], "pattern": "^[A-Z]{2}(?![\\s\\S])"}}}
+      ]
+    },
+    "CapacityObservation": {
+      "description": "Observed client-direction bits/s, not a byte counter, utilization, configured limit or SLA. No sample means a null value, not zero.",
+      "allOf": [
+        {"$ref": "#/$defs/Observation"},
+        {"properties": {"value": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["upBps", "downBps"],
+          "properties": {
+            "upBps": {"$ref": "../common.schema.json#/$defs/UnsignedDecimal"},
+            "downBps": {"$ref": "../common.schema.json#/$defs/UnsignedDecimal"}
+          }
+        }}}
+      ]
+    },
+    "HealthSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chainId", "scope", "health", "observedAt", "reason", "verifiedRegion", "capacityObserved", "activeEdgeId", "desiredRevision", "effectiveRevision"],
+      "properties": {
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "scope": {"const": "CHAIN", "description": "Projection kind only; not a permission claim."},
+        "health": {"enum": ["UP", "DEGRADED", "DOWN", "UNKNOWN", "STALE"]},
+        "observedAt": {"$ref": "#/$defs/NullableTimestamp", "description": "Time of trusted route evidence, not the page asOf, an agent heartbeat or a cache read. STALE retains the last trusted timestamp for this effective revision."},
+        "reason": {"enum": ["PROBE_OK", "PARTIAL_FAILURE", "CONFIRMED_FAILURE", "NO_SAMPLE", "UNTRUSTED_SAMPLE", "STALE_SAMPLE", "MONITOR_UNAVAILABLE"]},
+        "verifiedRegion": {"$ref": "#/$defs/RegionObservation"},
+        "capacityObserved": {"$ref": "#/$defs/CapacityObservation"},
+        "activeEdgeId": {"oneOf": [{"$ref": "../common.schema.json#/$defs/NodeId"}, {"type": "null"}], "description": "Effective active edge node ID if known; never an address, local name or standby guessed from probes."},
+        "desiredRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "effectiveRevision": {"$ref": "#/$defs/NullableRevision"}
+      },
+      "allOf": [
+        {
+          "if": {"required": ["effectiveRevision"], "properties": {"effectiveRevision": {"type": "null"}}},
+          "then": {"properties": {
+            "activeEdgeId": {"type": "null"},
+            "verifiedRegion": {"properties": {"value": {"type": "null"}, "observedAt": {"type": "null"}}},
+            "capacityObserved": {"properties": {"value": {"type": "null"}, "observedAt": {"type": "null"}}}
+          }}
+        }
+      ],
+      "if": {"properties": {"health": {"const": "UNKNOWN"}}},
+      "then": {"properties": {"observedAt": {"type": "null"}, "reason": {"enum": ["NO_SAMPLE", "UNTRUSTED_SAMPLE", "MONITOR_UNAVAILABLE"]}}},
+      "else": {
+        "properties": {"observedAt": {"$ref": "#/$defs/Timestamp"}, "effectiveRevision": {"$ref": "../common.schema.json#/$defs/Revision"}},
+        "allOf": [
+          {"if": {"properties": {"health": {"const": "UP"}}}, "then": {"properties": {"reason": {"const": "PROBE_OK"}}}},
+          {"if": {"properties": {"health": {"const": "DEGRADED"}}}, "then": {"properties": {"reason": {"const": "PARTIAL_FAILURE"}}}},
+          {"if": {"properties": {"health": {"const": "DOWN"}}}, "then": {"properties": {"reason": {"const": "CONFIRMED_FAILURE"}}}},
+          {"if": {"properties": {"health": {"const": "STALE"}}}, "then": {"properties": {"reason": {"enum": ["STALE_SAMPLE", "MONITOR_UNAVAILABLE"]}}}}
+        ]
+      }
+    },
+    "HealthPage": {
+      "description": "Success body for GET /cp/v1/fleet/health; only summaries authorized for this reader.",
+      "allOf": [
+        {"$ref": "../common.schema.json#/$defs/Page"},
+        {"properties": {"items": {"items": {"$ref": "#/$defs/HealthSummary"}}}}
+      ]
+    },
+    "SelectedProtocol": {"$ref": "../common.schema.json#/$defs/ProtocolVersion"},
+    "CapabilityOffer": {"$ref": "../ct/agent.schema.json#/$defs/CapabilityOffer"},
+    "PendingHeartbeatRequest": {
+      "description": "Capability-only request for an authenticated pending or unassigned node. The server selects this shape from trusted authority, never the body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeId", "offer"],
+      "properties": {
+        "nodeId": {"$ref": "../common.schema.json#/$defs/NodeId"},
+        "offer": {"$ref": "#/$defs/CapabilityOffer"}
+      }
+    },
+    "AssignedHeartbeatRequest": {
+      "description": "Assigned-agent request. Identity, negotiated major and fence fields are claims to match against trusted current state; neither authorization nor runtime ACK is in the body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocolVersion", "nodeId", "chainId", "assignmentId", "generation", "agentIncarnation", "offer", "appliedRevision", "clockQuality", "sampleQuality"],
+      "properties": {
+        "protocolVersion": {"$ref": "#/$defs/SelectedProtocol"},
+        "nodeId": {"$ref": "../common.schema.json#/$defs/NodeId"},
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "assignmentId": {"$ref": "../common.schema.json#/$defs/AssignmentId"},
+        "generation": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "agentIncarnation": {"$ref": "../ct/agent.schema.json#/$defs/Incarnation"},
+        "offer": {"$ref": "#/$defs/CapabilityOffer"},
+        "appliedRevision": {"$ref": "#/$defs/HeartbeatTelemetry/properties/appliedRevision"},
+        "clockQuality": {"$ref": "#/$defs/HeartbeatTelemetry/properties/clockQuality"},
+        "sampleQuality": {"$ref": "#/$defs/HeartbeatTelemetry/properties/sampleQuality"}
+      }
+    },
+    "HeartbeatTelemetry": {
+      "description": "Assigned-agent heartbeat fields only. Applied is a self-report scoped to the current assignment/incarnation, not automatic effective ACK or a trusted chain probe.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["appliedRevision", "clockQuality", "sampleQuality"],
+      "properties": {
+        "appliedRevision": {"$ref": "#/$defs/NullableRevision"},
+        "clockQuality": {"enum": ["SYNCED", "UNSYNCED", "UNKNOWN"]},
+        "sampleQuality": {"enum": ["VALID", "PARTIAL", "STALE", "UNKNOWN"]}
+      }
+    }
+  }
+}

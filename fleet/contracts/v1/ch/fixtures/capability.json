@@ -1,0 +1,20 @@
+{
+  "contractVersion": "1.0.0",
+  "schema": "CapabilityOffer",
+  "cases": [
+    {"name":"Neutral bootstrap offer without role or topology","wire":"{\"capabilities\":[],\"protocolVersions\":[\"1\"],\"protocols\":[]}"},
+    {"name":"Shared CT offer for enrollment and heartbeat","wire":"{\"capabilities\":[\"ROLE_EDGE\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\"],\"protocolVersions\":[\"2\",\"1\"],\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]}"},
+    {"name":"Syntactically valid offer with no common major","wire":"{\"capabilities\":[],\"protocolVersions\":[\"2\"],\"protocols\":[\"WG\"]}"},
+    {"name":"Former CH shape has no fallback alias","wire":"{\"capabilities\":{\"protocols\":[\"WG\"]},\"supportedProtocolVersions\":[\"1\"]}","reject":"additionalProperties","path":[]},
+    {"name":"Capabilities must be a flat token array","wire":"{\"capabilities\":{\"protocols\":[\"WG\"]},\"protocolVersions\":[\"1\"],\"protocols\":[\"WG\"]}","reject":"type","path":["capabilities"]},
+    {"name":"Numeric legacy monitoring version is not an agent offer","wire":"{\"capabilities\":[],\"protocolVersions\":[3],\"protocols\":[]}","reject":"type","path":["protocolVersions",0]},
+    {"name":"Zero is not a positive managed major","wire":"{\"capabilities\":[],\"protocolVersions\":[\"0\"],\"protocols\":[]}","reject":"schema"},
+    {"name":"Duplicate managed majors","wire":"{\"capabilities\":[],\"protocolVersions\":[\"1\",\"1\"],\"protocols\":[]}","reject":"uniqueItems","path":["protocolVersions"]},
+    {"name":"Duplicate capability tokens","wire":"{\"capabilities\":[\"ROLE_EDGE\",\"ROLE_EDGE\"],\"protocolVersions\":[\"1\"],\"protocols\":[]}","reject":"uniqueItems","path":["capabilities"]},
+    {"name":"Duplicate traffic protocols","wire":"{\"capabilities\":[],\"protocolVersions\":[\"1\"],\"protocols\":[\"WG\",\"WG\"]}","reject":"uniqueItems","path":["protocols"]},
+    {"name":"No silent version default","wire":"{\"capabilities\":[],\"protocolVersions\":[],\"protocols\":[]}","reject":"minItems","path":["protocolVersions"]},
+    {"name":"MTProto not an initial traffic protocol","wire":"{\"capabilities\":[],\"protocolVersions\":[\"1\"],\"protocols\":[\"MTProto\"]}","reject":"enum","path":["protocols",0]},
+    {"name":"Offer cannot self-assign a role","wire":"{\"capabilities\":[\"ROLE_REAL\"],\"protocolVersions\":[\"1\"],\"protocols\":[\"WG\"],\"role\":\"REAL\"}","reject":"additionalProperties","path":[]},
+    {"name":"Neutral report cannot carry role-filtered topology","wire":"{\"capabilities\":[],\"nextHop\":\"fixture.invalid\",\"protocolVersions\":[\"1\"],\"protocols\":[]}","reject":"additionalProperties","path":[]}
+  ]
+}

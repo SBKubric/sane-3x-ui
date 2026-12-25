@@ -1,0 +1,22 @@
+{
+  "contractVersion": "1.0.0",
+  "cases": [
+    {"name":"Operator may read bound A","action":"readChainSummary","authority":"operator","bound":{"chainId":"A"},"target":{"chainId":"A"},"httpStatus":null,"code":null},
+    {"name":"User support may read bound A","action":"readChainSummary","authority":"user-support","bound":{"chainId":"A"},"target":{"chainId":"A"},"httpStatus":null,"code":null},
+    {"name":"Read-only admin may read bound A","action":"readChainSummary","authority":"read-only","bound":{"chainId":"A"},"target":{"chainId":"A"},"httpStatus":null,"code":null},
+    {"name":"Existing foreign B gets scope denial","action":"readChainSummary","authority":"read-only","bound":{"chainId":"A"},"target":{"chainId":"B"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"Absent target gets the same scope denial as B","action":"readChainSummary","authority":"read-only","bound":{"chainId":"A"},"target":{"chainId":"absent"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"Missing chain binding denies even with valid read role","action":"readChainSummary","authority":"read-only","bound":{},"target":{"chainId":"A"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"No credentials do not expose chain existence","action":"readChainSummary","authority":"unauthenticated","bound":{},"target":{"chainId":"A"},"httpStatus":401,"code":"UNAUTHENTICATED"},
+    {"name":"Public feed bearer cannot read fleet summary","action":"readChainSummary","authority":"feed-bearer","bound":{"subscriptionId":"subscription","chainId":"A"},"target":{"chainId":"A"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"Local mon bearer is not an admin fleet credential","action":"readChainSummary","authority":"mon-bearer","bound":{"chainId":"A"},"target":{"chainId":"A"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"Pending identity cannot read fleet health","action":"readChainSummary","authority":"pending-node","bound":{"nodeId":"node"},"target":{"chainId":"A"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"Pending identity may report own capabilities only","action":"reportNeutralCapability","authority":"pending-node","bound":{"nodeId":"node"},"target":{"nodeId":"node"},"httpStatus":null,"code":null},
+    {"name":"Unassigned identity may report own capabilities only","action":"reportNeutralCapability","authority":"unassigned-node","bound":{"nodeId":"node"},"target":{"nodeId":"node"},"httpStatus":null,"code":null},
+    {"name":"Pending cannot report capabilities for another node","action":"reportNeutralCapability","authority":"pending-node","bound":{"nodeId":"node"},"target":{"nodeId":"other"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"Pending cannot report assigned telemetry","action":"ownAssignment","authority":"pending-node","bound":{"nodeId":"node"},"target":{"nodeId":"node","chainId":"A","assignmentId":"assign","agentIncarnation":"current","generation":"9"},"httpStatus":403,"code":"SCOPE_DENIED"},
+    {"name":"Assigned heartbeat uses current scoped identity and fence","action":"ownAssignment","authority":"edge","bound":{"nodeId":"node","chainId":"A","assignmentId":"assign","agentIncarnation":"current","generation":"9"},"target":{"nodeId":"node","chainId":"A","assignmentId":"assign","agentIncarnation":"current","generation":"9"},"httpStatus":null,"code":null},
+    {"name":"Old incarnation cannot renew applied or capability state","action":"ownAssignment","authority":"edge","bound":{"nodeId":"node","chainId":"A","assignmentId":"assign","agentIncarnation":"old","generation":"9"},"target":{"nodeId":"node","chainId":"A","assignmentId":"assign","agentIncarnation":"current","generation":"9"},"httpStatus":409,"code":"STALE_REVISION"},
+    {"name":"Cross-chain denial precedes stale fence disclosure","action":"ownAssignment","authority":"edge","bound":{"nodeId":"node","chainId":"A","assignmentId":"assign","agentIncarnation":"old","generation":"9"},"target":{"nodeId":"node","chainId":"B","assignmentId":"assign","agentIncarnation":"current","generation":"10"},"httpStatus":403,"code":"SCOPE_DENIED"}
+  ]
+}
