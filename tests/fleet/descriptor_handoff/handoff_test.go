@@ -3,7 +3,6 @@
 package descriptorhandoff_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -14,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"example.invalid/descriptor-handoff/fleet/internal/feed"
-	"example.invalid/descriptor-handoff/managed/profile"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/control/profileack"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed"
+	"github.com/SBKubric/sane-3x-ui/fleet/managed/profile"
 )
 
 func TestDescriptorHandoff(t *testing.T) {
@@ -63,17 +63,21 @@ func TestDescriptorHandoff(t *testing.T) {
 	t.Run("bare_CE_ACK_is_not_a_descriptor", func(t *testing.T) {
 		j := newJoint(t)
 		p, source := j.current("A"), j.agents["A"]
-		base := j.start(t, p, j.fixtures.Capabilities[baseCase], "fixture-local-outcome-A")
+		ct := j.ct[baseCase]
+		base := j.start(t, p, ct.selection, "fixture-local-outcome-A")
 		if got, err := base.adapter.Export(base.intent.Key); got != (profile.DescriptorProfileAck{}) || !errors.Is(err, profile.ErrUnavailable) {
 			t.Fatalf("base selection exported protected descriptor: %v", err)
 		}
 		if !reflect.DeepEqual(object(t, base.ack), object(t, source.ack)) {
 			t.Fatal("negotiation changed the base CE ACK")
 		}
-		accepted, _, err := j.accept(t, p, base, base.ack)
+		e := j.evidence(p, ct, base.runtime.outcome)
+		accepted, err := profileack.Accept(base.ack, e)
 		if err != nil || accepted != nil {
 			t.Fatalf("base ACK should be accepted only as CE evidence: %v", err)
 		}
+		e.LocalOutcome = source.runtime.outcome
+		rejectACK(t, source.exported, e, profileack.ErrInvalidSyntax)
 		// Retain the old trusted publisher snapshot, binding and independent
 		// probe, so only missing descriptor-variant acceptance blocks A.
 		p.AcceptedAck = accepted
@@ -84,15 +88,16 @@ func TestDescriptorHandoff(t *testing.T) {
 	t.Run("wrong_scope_even_under_same_subscription", func(t *testing.T) {
 		j := newJoint(t)
 		p, a, b := j.current("A"), j.agents["A"], j.agents["B"]
-		if _, err := a.adapter.Export(b.intent.Key); !errors.Is(err, profile.ErrScope) {
+		if got, err := a.adapter.Export(b.intent.Key); got != (profile.DescriptorProfileAck{}) || !errors.Is(err, profile.ErrScope) {
 			t.Fatalf("E05 accepted sibling scope: %v", err)
 		}
-		j.reject(t, p, a, b.exported, errForeign)
+		rejectACK(t, b.exported, j.descriptorEvidence(p, b.runtime.outcome), profileack.ErrScopeDenied)
 		// Give Project A's genuine accepted ACK and descriptor, but a
 		// separately resolved binding with a foreign full CE scope.
 		binding := j.authority.Bindings[p.ConfigRef]
 		binding.Scope = j.current("B").Scope
 		j.authority.Bindings[p.ConfigRef] = binding
+		rejectACK(t, a.exported, j.descriptorEvidence(p, a.runtime.outcome), profileack.ErrScopeDenied)
 		j.project(t, "B")
 	})
 	for _, tc := range []struct {
@@ -108,10 +113,15 @@ func TestDescriptorHandoff(t *testing.T) {
 			p, a := j.current("A"), j.agents["A"]
 			tc.change(&p.Fence)
 			j.setCurrent(p)
+			// The current assigned REAL and CT record agree with the new
+			// generation. The original issue and ACK still carry the old one.
+			assignment := j.assignments[p.Scope.ProfileID]
+			assignment.AssignmentGeneration = p.Fence.AssignmentGeneration
+			j.assignments[p.Scope.ProfileID] = assignment
 			// Update the independent binding too. It must not be a stale
 			// binding, rather than the old ACK, that blocks A.
 			j.authority.Bindings[p.ConfigRef] = feed.Binding{Scope: p.Scope, Fence: p.Fence}
-			j.reject(t, p, a, a.exported, errStale)
+			rejectACK(t, a.exported, j.descriptorEvidence(p, a.runtime.outcome), profileack.ErrStaleRevision)
 			// The snapshot and formerly accepted evidence remain intact. E08
 			// must independently fence them against current CE/CT authority.
 			j.project(t, "B")
@@ -128,9 +138,15 @@ func TestDescriptorHandoff(t *testing.T) {
 		j.project(t, "B") // DENY alone, even with still-matching last accepted evidence.
 		p.Fence.DesiredRevision, p.Fence.ProfileGeneration, p.Fence.RevocationRevision = "22", "2", "12"
 		j.setCurrent(p)
-		j.reject(t, p, a, a.exported, errStale)
+		rejectACK(t, a.exported, j.descriptorEvidence(p, a.runtime.outcome), profileack.ErrStaleRevision)
 		j.project(t, "B")
 
+		// Record a distinct owner-issued tombstone; keep the old ALLOW operation
+		// as history. The actual verified DENY must not create feed evidence.
+		p.Kind, p.ConfigRef = "TOMBSTONE", ""
+		p.Fence.OperationID = "cf000000-0000-4000-8000-000000000081"
+		j.issue(p, j.fixtures.Ack.AckValidUntil)
+		j.setCurrent(p)
 		deny := a.intent
 		deny.Key, deny.Access, deny.Tombstone = profileKey(p.Scope, p.Fence, a.selection), profile.Deny, true
 		if err := a.adapter.Stage(deny, profile.ConfigBinding{}); err != nil {
@@ -142,9 +158,28 @@ func TestDescriptorHandoff(t *testing.T) {
 		if err := a.adapter.Apply(deny.Key); err != nil {
 			t.Fatal(err)
 		}
-		if ack, err := a.adapter.Verify(deny.Key); err != nil || ack.EffectiveAccess != profile.Deny {
+		ack, err := a.adapter.Verify(deny.Key)
+		if err != nil || ack.EffectiveAccess != profile.Deny {
 			t.Fatalf("local DENY not verified: %v", err)
 		}
+		wire := encode(t, ack)
+		accepted, err := profileack.Accept(wire, j.descriptorEvidence(p, a.runtime.outcome))
+		if err != nil || accepted != nil {
+			t.Fatalf("DENY under CF negotiation must be accepted only as CE evidence: %v", err)
+		}
+		p.AcceptedAck = accepted
+		j.setCurrent(p)
+		base := j.evidence(p, j.ct[baseCase], a.runtime.outcome)
+		if got, err := profileack.Accept(wire, base); err != nil || got != nil {
+			t.Fatalf("base DENY must be accepted only as CE evidence: %v", err)
+		}
+		for _, variant := range outcomeMutations(t, wire, base.Now) {
+			t.Run("base_DENY_"+variant.name, func(t *testing.T) {
+				j.rejectA(t, variant.wire, base, profileack.ErrConflict)
+			})
+		}
+		base.LocalOutcome = nil
+		rejectACK(t, wire, base, profileack.ErrConflict)
 		if got, err := a.adapter.Export(deny.Key); got != (profile.DescriptorProfileAck{}) || !errors.Is(err, profile.ErrUnavailable) {
 			t.Fatalf("verified DENY exported protected descriptor: %v", err)
 		}
@@ -160,6 +195,53 @@ const (
 type selection struct {
 	Role, AssignmentStatus string
 	Selected               bool
+}
+
+type ctCase struct {
+	selection
+	offer            profileack.Offer
+	stored, decision profileack.Selection
+}
+
+func negotiationFixtures(t *testing.T, descriptorCase string) map[string]ctCase {
+	t.Helper()
+	var ct struct {
+		DescriptorCases struct {
+			OfferOverrides profileack.Offer
+			Cases          []struct {
+				Name string
+				selection
+				OfferOverrides profileack.Offer
+			}
+		}
+	}
+	decode(t, contract(t, "ct/fixtures/negotiation.json"), &ct)
+	goldenCases := make(map[string]selection)
+	var baseCaps []string
+	for _, c := range ct.DescriptorCases.Cases {
+		goldenCases[c.Name] = c.selection
+		if c.Name == "assigned-real-without-offer-keeps-base-selection" {
+			baseCaps = c.OfferOverrides.Capabilities
+		}
+	}
+	if goldenCases[descriptorCase] != (selection{"REAL", "ASSIGNED", true}) ||
+		goldenCases[baseCase] != (selection{"REAL", "ASSIGNED", false}) || len(baseCaps) == 0 {
+		t.Fatal("missing expected trusted CT selection fixtures")
+	}
+	// This offline offer covers several protocols; the feed uses only VLESS.
+	// Stored selections are synthetic inputs separate from the pinned CT
+	// decision and the ACK. No negotiation rules are implemented here.
+	offer := profileack.Offer{ProtocolVersions: []string{"1"}, Protocols: []string{"VLESS", "AWG", "WG"},
+		Capabilities: ct.DescriptorCases.OfferOverrides.Capabilities}
+	baseStored := []string{"ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE"}
+	return map[string]ctCase{
+		baseCase: {selection: goldenCases[baseCase], offer: offer,
+			stored:   profileack.Selection{ProtocolVersion: "1", Protocols: []string{"VLESS", "AWG", "WG"}, Capabilities: baseStored},
+			decision: profileack.Selection{ProtocolVersion: "1", Protocols: []string{"VLESS", "AWG", "WG"}, Capabilities: baseCaps}},
+		descriptorCase: {selection: goldenCases[descriptorCase], offer: offer,
+			stored:   profileack.Selection{ProtocolVersion: "1", Protocols: []string{"VLESS", "AWG", "WG"}, Capabilities: append(slices.Clone(baseStored), "PROFILE_DESCRIPTOR_V1")},
+			decision: profileack.Selection{ProtocolVersion: "1", Protocols: []string{"VLESS", "AWG", "WG"}, Capabilities: slices.Clone(offer.Capabilities)}},
+	}
 }
 
 type route struct {
@@ -192,45 +274,35 @@ type fixtures struct {
 		}
 		Profiles map[string]route // Intentionally does not decode fixture acceptedAck.
 	}
-	Capabilities map[string]selection `json:"-"`
-}
-
-type issuedOperation struct {
-	Scope  feed.Scope
-	Fence  feed.Fence
-	Access string
 }
 
 type joint struct {
-	fixtures  fixtures
-	issued    map[string]issuedOperation
-	agents    map[string]agent
-	authority feed.Authority
-	snapshot  feed.Snapshot
+	fixtures    fixtures
+	issued      map[string]profileack.IssuedOperation
+	assignments map[string]profileack.Assignment
+	ct          map[string]ctCase
+	agents      map[string]agent
+	authority   feed.Authority
+	snapshot    feed.Snapshot
+}
+
+type jointOptions struct {
+	aACKValidUntil time.Time // Override only A's issued operation (zero keeps the fixture deadline).
 }
 
 func newJoint(t *testing.T) *joint {
 	t.Helper()
-	j := &joint{issued: make(map[string]issuedOperation), agents: make(map[string]agent)}
+	return newJointWith(t, jointOptions{})
+}
+
+func newJointWith(t *testing.T, opts jointOptions) *joint {
+	t.Helper()
+	j := &joint{issued: make(map[string]profileack.IssuedOperation), assignments: make(map[string]profileack.Assignment),
+		agents: make(map[string]agent)}
 	f := &j.fixtures
 	decode(t, contract(t, "cf/scenarios.golden.json"), f)
-	var ct struct {
-		DescriptorCases struct {
-			Cases []struct {
-				Name string
-				selection
-			}
-		}
-	}
-	decode(t, contract(t, "ct/fixtures/negotiation.json"), &ct)
-	f.Capabilities = make(map[string]selection)
-	for _, c := range ct.DescriptorCases.Cases {
-		f.Capabilities[c.Name] = c.selection
-	}
-	negotiated := f.Capabilities[f.Ack.CTCase]
-	if !negotiated.Selected || f.Capabilities[baseCase] != (selection{Role: "REAL", AssignmentStatus: "ASSIGNED"}) {
-		t.Fatal("missing expected trusted CT selection fixtures")
-	}
+	j.ct = negotiationFixtures(t, f.Ack.CTCase)
+	negotiated := j.ct[f.Ack.CTCase]
 	owner := f.Feed.Owner
 	owner.Representation = representation
 	if !f.Feed.Context.SourceTrusted {
@@ -254,20 +326,28 @@ func newJoint(t *testing.T) *joint {
 		}
 		// Capture the original issued operation separately from mutable
 		// current CE state, before running E05 or reading ACK bytes.
-		j.issued[r.Fence.OperationID] = issuedOperation{r.Scope, r.Fence, r.Access}
 		p := r.current()
-		a := j.start(t, p, negotiated, "fixture-local-outcome-"+label)
+		validUntil := f.Ack.AckValidUntil
+		if label == "A" && !opts.aACKValidUntil.IsZero() {
+			validUntil = opts.aACKValidUntil
+		}
+		j.issue(p, validUntil)
+		j.assignments[r.Scope.ProfileID] = profileack.Assignment{NodeID: r.Fence.NodeID, ChainID: r.Scope.ChainID,
+			AssignmentID: r.Fence.AssignmentID, AssignmentGeneration: r.Fence.AssignmentGeneration, AgentIncarnation: r.Fence.AgentIncarnation,
+			Role: negotiated.Role, Status: negotiated.AssignmentStatus}
+		a := j.start(t, p, negotiated.selection, "fixture-local-outcome-"+label)
 		out, err := a.adapter.Export(a.intent.Key)
 		if err != nil {
 			t.Fatalf("E05 Export(%s): %v", label, err)
 		}
 		a.exported = encode(t, out)
 		ceFields, cfFields := object(t, a.ack), object(t, a.exported)
+		descriptor := cfFields["profileDescriptor"] // Publication candidate, never owner evidence.
 		delete(cfFields, "profileDescriptor")
 		if !reflect.DeepEqual(ceFields, cfFields) {
 			t.Fatalf("E05 CF export %s is not its verified CE ACK plus the descriptor", label)
 		}
-		accepted, descriptor, err := j.accept(t, p, a, a.exported)
+		accepted, err := profileack.Accept(a.exported, j.descriptorEvidence(p, a.runtime.outcome))
 		if err != nil || accepted == nil || len(descriptor) == 0 {
 			t.Fatalf("CF owner could not accept current E05 export %s: %v", label, err)
 		}
@@ -332,76 +412,32 @@ func (j *joint) noProjection(t *testing.T, country string, want error) {
 	}
 }
 
-func (j *joint) reject(t *testing.T, p feed.Profile, source agent, wire []byte, want error) {
+func rejectACK(t *testing.T, wire []byte, e profileack.Evidence, want error) {
 	t.Helper()
-	got, descriptor, err := j.accept(t, p, source, wire)
-	if !errors.Is(err, want) || got != nil || descriptor != nil {
-		t.Fatalf("test owner did not reject submitted ACK with %v: %v", want, err)
+	got, err := profileack.Accept(wire, e)
+	if got != nil || !errors.Is(err, want) {
+		t.Fatalf("Accept: want %v and no receipt; got %v, has receipt=%t", want, err, got != nil)
 	}
 }
 
-var (
-	errForeign = errors.New("outside fixture issuer scope")
-	errStale   = errors.New("outside fixture current fence")
-)
-
-// accept is a fixture seam for the owner API absent from both slices. It
-// resolves trusted inputs before adapting the decoded CF result to E08. It
-// does not mutate owner state, negotiate CT or decide path eligibility.
-func (j *joint) accept(t *testing.T, current feed.Profile, source agent, wire []byte) (*feed.AcceptedAck, json.RawMessage, error) {
-	t.Helper()
-	var body struct {
-		profile.ProfileAck
-		Descriptor json.RawMessage `json:"profileDescriptor"`
-	}
-	real := source.intent.Key.Real // Trusted synthetic producer identity, separate from the body.
-	if real.Role != "REAL" || real.Status != "ASSIGNED" || real.NodeID != current.Fence.NodeID ||
-		real.AssignmentID != current.Fence.AssignmentID || real.ChainID != current.Scope.ChainID {
-		return nil, nil, errForeign
-	}
-	if source.selection.Selected {
-		decodeClosed(t, wire, &body)
-	} else {
-		decodeClosed(t, wire, &body.ProfileAck)
-	}
-	issued, ok := j.issued[body.OperationID]
-	if !ok || issued.Scope != current.Scope || body.ScopeID != current.Fence.AssignmentID ||
-		body.ChainID != current.Scope.ChainID || body.ProfileID != current.Scope.ProfileID || body.SubscriptionID != current.Scope.SubscriptionID {
-		return nil, nil, errForeign
-	}
-	var d profile.ProtectedDescriptor
-	if body.Descriptor != nil {
-		decodeClosed(t, body.Descriptor, &d)
-		binding, ok := j.authority.Bindings[d.ConfigRef]
-		if !source.selection.Selected || !ok || feedScope(d.Scope) != current.Scope || binding.Scope != current.Scope {
-			return nil, nil, errForeign
-		}
-		if d.ConfigRef != current.ConfigRef || binding.Fence != current.Fence {
-			return nil, nil, errStale
-		}
-	}
-	f := issued.Fence // Node, entitlement and revoke revisions are not wire fields.
-	if f != current.Fence || real.Generation != f.AssignmentGeneration || real.AgentIncarnation != f.AgentIncarnation || body.AgentIncarnation != f.AgentIncarnation ||
-		body.DesiredGeneration != f.AssignmentGeneration || body.AppliedGeneration != f.AssignmentGeneration ||
-		body.DesiredProfileGeneration != f.ProfileGeneration || body.AppliedProfileGeneration != f.ProfileGeneration ||
-		body.DesiredRevision != f.DesiredRevision || body.DocumentRevision != f.DocumentRevision || body.TopologyRevision != f.TopologyRevision ||
-		f.EntitlementRevision != j.authority.Entitlement.EntitlementRevision ||
-		body.VerifiedAt.Before(j.fixtures.Ack.IssuedAt) || body.VerifiedAt.After(j.authority.Context.Now) || !j.authority.Context.Now.Before(j.fixtures.Ack.AckValidUntil) {
-		return nil, nil, errStale
-	}
-	if body.Status != "APPLIED" || body.EffectiveAccess != profile.Allow || issued.Access != string(body.EffectiveAccess) ||
-		current.Access != issued.Access || body.RuntimeDigest == "" {
-		return nil, nil, errors.New("fixture requires verified current ALLOW")
-	}
-	if body.Descriptor == nil {
-		return nil, nil, nil // A valid base CE ACK is not feed acceptance.
-	}
-	return &feed.AcceptedAck{Scope: feedScope(d.Scope), Fence: f, ConfigRef: d.ConfigRef,
-		RuntimeDigest: body.RuntimeDigest, VerifiedAt: body.VerifiedAt}, body.Descriptor, nil
+func (j *joint) issue(p feed.Profile, validUntil time.Time) {
+	j.issued[p.Fence.OperationID] = profileack.IssuedOperation{Scope: p.Scope, Fence: p.Fence,
+		Access: p.Access, ConfigRef: p.ConfigRef, IssuedAt: j.fixtures.Ack.IssuedAt, ValidUntil: validUntil}
 }
 
-func feedScope(s profile.ProfileScope) feed.Scope {
-	return feed.Scope{SubscriptionID: s.SubscriptionID, ProfileID: s.ProfileID, ChainID: s.ChainID, Protocol: s.Protocol, Role: s.Role}
+// evidence adapts only synthetic owner inputs and the out-of-band observation
+// for this submission. Neither the ACK nor the snapshot can populate it.
+func (j *joint) evidence(p feed.Profile, ct ctCase, outcome *profileack.VerifiedOutcome) profileack.Evidence {
+	a := j.assignments[p.Scope.ProfileID]
+	return profileack.Evidence{Authenticated: true, Assignment: a,
+		Negotiation: profileack.Negotiation{Assignment: a, Offer: ct.offer, Selection: ct.stored, Decision: ct.decision},
+		Current:     profileack.CurrentProfile{Scope: p.Scope, Fence: p.Fence, Kind: p.Kind, Access: p.Access, ConfigRef: p.ConfigRef},
+		Entitlement: j.authority.Entitlement, Issued: j.issued, Bindings: j.authority.Bindings,
+		Now: j.authority.Context.Now, LocalOutcome: outcome}
+}
+
+func (j *joint) descriptorEvidence(p feed.Profile, outcome *profileack.VerifiedOutcome) profileack.Evidence {
+	return j.evidence(p, j.ct[j.fixtures.Ack.CTCase], outcome)
 }
 
 func profileKey(s feed.Scope, f feed.Fence, sel selection) profile.Key {
@@ -415,6 +451,7 @@ func profileKey(s feed.Scope, f feed.Fence, sel selection) profile.Key {
 type agent struct {
 	adapter       *profile.Adapter
 	intent        profile.Intent
+	binding       profile.ConfigBinding
 	selection     selection
 	runtime       *localRuntime
 	ack, exported []byte
@@ -425,19 +462,18 @@ func (j *joint) start(t *testing.T, p feed.Profile, sel selection, digest string
 	issued := j.issued[p.Fence.OperationID]
 	key := profileKey(issued.Scope, issued.Fence, sel)
 	ref := j.authority.Bindings[p.ConfigRef]
-	binding := profile.ConfigBinding{Key: profileKey(ref.Scope, ref.Fence, sel), ConfigRef: p.ConfigRef}
+	binding := profile.ConfigBinding{Key: profileKey(ref.Scope, ref.Fence, sel), ConfigRef: issued.ConfigRef}
 	e := j.authority.Entitlement
 	intent := profile.Intent{Key: key, Access: profile.Access(issued.Access), EntitlementSubscriptionID: e.SubscriptionID,
 		Enabled: e.Enabled, Restricted: len(e.DisableReasons) != 0, QuotaBytes: e.QuotaBytes,
-		Deferred: e.PendingDurationMs != "", IssuedAt: j.fixtures.Ack.IssuedAt, ValidUntil: j.fixtures.Ack.AckValidUntil}
+		Deferred: e.PendingDurationMs != "", IssuedAt: issued.IssuedAt, ValidUntil: issued.ValidUntil}
 	if expiry, ok := object(t, j.fixtures.Feed.Owner.Entitlement)["expiresAt"]; ok {
 		// Preserve JSON null independently of either package's Go representation.
 		decode(t, expiry, &intent.ExpiresAt)
 	}
-	runtime := &localRuntime{digest: digest}
-	adapter, err := profile.NewAdapter(key.Real, key.Scope, sel.Selected, runtime, func() time.Time {
-		return intent.IssuedAt.Add(time.Second) // Fixed local clock, not derived from the probe.
-	})
+	verifiedClock := issued.IssuedAt.Add(time.Second)
+	runtime := &localRuntime{digest: digest, issued: j.issued, now: func() time.Time { return verifiedClock }}
+	adapter, err := profile.NewAdapter(key.Real, key.Scope, sel.Selected, runtime, runtime.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +483,7 @@ func (j *joint) start(t *testing.T, p feed.Profile, sel selection, digest string
 	if err := adapter.Apply(key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.Export(key); !errors.Is(err, profile.ErrNotReady) || runtime.active {
+	if got, err := adapter.Export(key); got != (profile.DescriptorProfileAck{}) || !errors.Is(err, profile.ErrNotReady) || runtime.active || runtime.outcome != nil {
 		t.Fatalf("E05 exposed the applied outcome before Verify: %v", err)
 	}
 	ack, err := adapter.Verify(key)
@@ -458,15 +494,20 @@ func (j *joint) start(t *testing.T, p feed.Profile, sel selection, digest string
 	if !slices.Equal(slices.Sorted(maps.Keys(object(t, body))), slices.Sorted(maps.Keys(object(t, golden(t, "ce/entitlement.golden.json", "real-profile-ack"))))) {
 		t.Fatal("serialized ACK fields differ from closed CE golden")
 	}
-	return agent{adapter: adapter, selection: sel, intent: intent, runtime: runtime, ack: body}
+	return agent{adapter: adapter, selection: sel, intent: intent, binding: binding, runtime: runtime, ack: body}
 }
 
-// localRuntime provides only in-process evidence for the exact staged attempt.
-// The independent Edge proof is loaded separately, never minted from this fake.
+// localRuntime captures the owner-issued scope/fence when staging, then records
+// its own confirmed action with the local clock. No ACK, later owner intent,
+// or EDGE observation is read for this proof.
 type localRuntime struct {
-	staged, applied profile.Attempt
-	access          profile.Access
+	issued          map[string]profileack.IssuedOperation
+	now             func() time.Time
 	digest          string
+	staged, applied profile.Attempt
+	stagedOwner     profileack.IssuedOperation
+	access          profile.Access
+	outcome         *profileack.VerifiedOutcome
 	checked, active bool
 }
 
@@ -474,14 +515,18 @@ func (r *localRuntime) Disable(real profile.RealScope, scope profile.ProfileScop
 	if r.staged != (profile.Attempt{}) && (r.staged.Key.Real != real || r.staged.Key.Scope != scope) {
 		panic("cross-slot disable")
 	}
-	*r = localRuntime{digest: r.digest}
+	*r = localRuntime{digest: r.digest, issued: r.issued, now: r.now}
 }
 
 func (r *localRuntime) StageDisabled(a profile.Attempt) error {
 	if r.active || r.staged != (profile.Attempt{}) {
 		return errors.New("expected cleared slot")
 	}
-	r.staged = a
+	owner, ok := r.issued[a.Key.OperationID]
+	if !ok {
+		return errors.New("test runtime lacks owner issue record for attempt")
+	}
+	r.staged, r.stagedOwner = a, owner
 	return nil
 }
 
@@ -498,6 +543,9 @@ func (r *localRuntime) Verify(a profile.Attempt) (profile.Outcome, error) {
 		return profile.Outcome{}, errors.New("expected exact disabled apply")
 	}
 	r.checked = true
+	if r.access == profile.Deny {
+		r.recordOutcome() // Verified closed; DENY has no activation step.
+	}
 	return profile.Outcome{Attempt: r.applied, Access: r.access, EnforcementVerified: true, RuntimeDigest: r.digest}, nil
 }
 
@@ -506,7 +554,13 @@ func (r *localRuntime) Activate(a profile.Attempt) error {
 		return errors.New("expected exact verified ALLOW")
 	}
 	r.active = true
+	r.recordOutcome()
 	return nil
+}
+
+func (r *localRuntime) recordOutcome() {
+	r.outcome = &profileack.VerifiedOutcome{Scope: r.stagedOwner.Scope, Fence: r.stagedOwner.Fence,
+		Access: string(r.access), RuntimeDigest: r.digest, VerifiedAt: r.now()}
 }
 
 func contract(t *testing.T, name string) []byte {
@@ -547,15 +601,6 @@ func object(t *testing.T, b []byte) map[string]json.RawMessage {
 func decode(t *testing.T, b []byte, out any) {
 	t.Helper()
 	if err := json.Unmarshal(b, out); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func decodeClosed(t *testing.T, b []byte, out any) {
-	t.Helper()
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(out); err != nil {
 		t.Fatal(err)
 	}
 }
