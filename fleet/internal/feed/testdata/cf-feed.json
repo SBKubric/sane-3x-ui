@@ -1,0 +1,1636 @@
+{
+  "contractVersion": "1.0.0",
+  "wire": {
+    "extended-allow-ack": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"appliedGeneration\":\"12\",\"appliedProfileGeneration\":\"1\",\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"desiredGeneration\":\"12\",\"desiredProfileGeneration\":\"1\",\"desiredRevision\":\"21\",\"documentRevision\":\"18\",\"effectiveAccess\":\"ALLOW\",\"operationId\":\"ce000000-0000-4000-8000-000000000031\",\"profileDescriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000023\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"runtimeDigest\":\"fixture-local-runtime-digest\",\"scopeId\":\"ce000000-0000-4000-8000-000000000030\",\"status\":\"APPLIED\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"topologyRevision\":\"2\",\"verifiedAt\":\"2026-12-24T11:00:00Z\"}",
+    "all-available": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"entries\":[{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000021\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000031\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000022\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000023\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000034\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000024\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}],\"header\":{\"expiresAt\":null,\"quotaBytes\":null,\"usage\":{\"downBytes\":\"17\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"reason\":null,\"upBytes\":\"0\"}},\"revision\":\"9007199254740993\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"validUntil\":\"2026-12-24T12:00:00Z\"}",
+    "one-entry-down": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"entries\":[{\"availability\":\"UNAVAILABLE\",\"reason\":\"DOWN\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000022\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000023\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000034\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000024\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}],\"header\":{\"expiresAt\":null,\"quotaBytes\":null,\"usage\":{\"downBytes\":\"17\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"reason\":null,\"upBytes\":\"0\"}},\"revision\":\"9007199254740994\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"validUntil\":\"2026-12-24T12:00:00Z\"}",
+    "unknown-with-no-renderable-references": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"entries\":[{\"availability\":\"UNKNOWN\",\"reason\":\"NOT_OBSERVED\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}],\"header\":{\"pendingDurationMs\":\"3600000\",\"quotaBytes\":null,\"usage\":{\"downBytes\":null,\"observedAt\":null,\"reason\":\"NOT_OBSERVED\",\"upBytes\":null}},\"revision\":\"9007199254740993\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"validUntil\":\"2026-12-24T12:00:00Z\"}",
+    "ce-real-profile-ack": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"appliedGeneration\":\"12\",\"appliedProfileGeneration\":\"1\",\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"desiredGeneration\":\"12\",\"desiredProfileGeneration\":\"1\",\"desiredRevision\":\"21\",\"documentRevision\":\"18\",\"effectiveAccess\":\"ALLOW\",\"operationId\":\"ce000000-0000-4000-8000-000000000031\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"runtimeDigest\":\"fixture-local-runtime-digest\",\"scopeId\":\"ce000000-0000-4000-8000-000000000030\",\"status\":\"APPLIED\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"topologyRevision\":\"2\",\"verifiedAt\":\"2026-12-24T11:00:00Z\"}"
+  },
+  "configBindings": {
+    "cf000000-0000-4000-8000-000000000021": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000003",
+        "profileId": "cf000000-0000-4000-8000-000000000007",
+        "protocol": "VLESS",
+        "role": "DEFAULT",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000071",
+        "assignmentId": "cf000000-0000-4000-8000-000000000041",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+        "operationId": "cf000000-0000-4000-8000-000000000061",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000022": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000004",
+        "profileId": "cf000000-0000-4000-8000-000000000008",
+        "protocol": "VLESS",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000072",
+        "assignmentId": "cf000000-0000-4000-8000-000000000042",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000052",
+        "operationId": "cf000000-0000-4000-8000-000000000062",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000023": {
+      "scope": {
+        "chainId": "ce000000-0000-4000-8000-000000000004",
+        "profileId": "ce000000-0000-4000-8000-000000000008",
+        "protocol": "AWG",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "ce000000-0000-4000-8000-000000000005",
+        "assignmentId": "ce000000-0000-4000-8000-000000000030",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+        "operationId": "ce000000-0000-4000-8000-000000000031",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000024": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000004",
+        "profileId": "cf000000-0000-4000-8000-000000000010",
+        "protocol": "WG",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000074",
+        "assignmentId": "cf000000-0000-4000-8000-000000000044",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000054",
+        "operationId": "cf000000-0000-4000-8000-000000000064",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000082": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000003",
+        "profileId": "cf000000-0000-4000-8000-000000000007",
+        "protocol": "VLESS",
+        "role": "DEFAULT",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000071",
+        "assignmentId": "cf000000-0000-4000-8000-000000000041",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+        "operationId": "cf000000-0000-4000-8000-000000000061",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "0",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000083": {
+      "scope": {
+        "chainId": "ce000000-0000-4000-8000-000000000004",
+        "profileId": "ce000000-0000-4000-8000-000000000008",
+        "protocol": "AWG",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "ce000000-0000-4000-8000-000000000005",
+        "assignmentId": "ce000000-0000-4000-8000-000000000030",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+        "operationId": "cf000000-0000-4000-8000-000000000096",
+        "desiredRevision": "21",
+        "documentRevision": "17",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "10"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000091": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000003",
+        "profileId": "cf000000-0000-4000-8000-000000000098",
+        "protocol": "VLESS",
+        "role": "DEFAULT",
+        "subscriptionId": "cf000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000071",
+        "assignmentId": "cf000000-0000-4000-8000-000000000041",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+        "operationId": "cf000000-0000-4000-8000-000000000097",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    }
+  },
+  "feed": {
+    "owner": {
+      "subscriptionId": "ce000000-0000-4000-8000-000000000002",
+      "revision": "9007199254740993",
+      "header": {
+        "expiresAt": null,
+        "quotaBytes": null,
+        "usage": {
+          "downBytes": "17",
+          "observedAt": "2026-12-24T11:00:00Z",
+          "reason": null,
+          "upBytes": "0"
+        }
+      },
+      "asOf": "2026-12-24T11:00:00Z",
+      "validUntil": "2026-12-24T12:00:00Z",
+      "accountId": "cf000000-0000-4000-8000-000000000001",
+      "authorityWatermark": "41",
+      "bearerRevision": "43",
+      "entitlement": {
+        "disableReasons": [],
+        "enabled": true,
+        "entitlementRevision": "8",
+        "expiresAt": null,
+        "quotaBytes": null,
+        "quotaEpoch": "9",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      }
+    },
+    "caller": {
+      "kind": "FEED_BEARER",
+      "credentialCurrent": true,
+      "accountId": "cf000000-0000-4000-8000-000000000001",
+      "subscriptionId": "ce000000-0000-4000-8000-000000000002",
+      "bearerRevision": "43"
+    },
+    "profiles": {
+      "A": {
+        "scope": {
+          "chainId": "cf000000-0000-4000-8000-000000000003",
+          "profileId": "cf000000-0000-4000-8000-000000000007",
+          "protocol": "VLESS",
+          "role": "DEFAULT",
+          "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+        },
+        "fence": {
+          "nodeId": "cf000000-0000-4000-8000-000000000071",
+          "assignmentId": "cf000000-0000-4000-8000-000000000041",
+          "assignmentGeneration": "12",
+          "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+          "operationId": "cf000000-0000-4000-8000-000000000061",
+          "desiredRevision": "21",
+          "documentRevision": "18",
+          "topologyRevision": "2",
+          "profileGeneration": "1",
+          "entitlementRevision": "8",
+          "revocationRevision": "11"
+        },
+        "configRef": "cf000000-0000-4000-8000-000000000021",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "AA",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {
+          "scope": {
+            "chainId": "cf000000-0000-4000-8000-000000000003",
+            "profileId": "cf000000-0000-4000-8000-000000000007",
+            "protocol": "VLESS",
+            "role": "DEFAULT",
+            "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+          },
+          "fence": {
+            "nodeId": "cf000000-0000-4000-8000-000000000071",
+            "assignmentId": "cf000000-0000-4000-8000-000000000041",
+            "assignmentGeneration": "12",
+            "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+            "operationId": "cf000000-0000-4000-8000-000000000061",
+            "desiredRevision": "21",
+            "documentRevision": "18",
+            "topologyRevision": "2",
+            "profileGeneration": "1",
+            "entitlementRevision": "8",
+            "revocationRevision": "11"
+          },
+          "configRef": "cf000000-0000-4000-8000-000000000021",
+          "verifiedAt": "2026-12-24T11:00:00Z",
+          "runtimeDigest": "fixture-local-outcome-A"
+        },
+        "path": {
+          "ingress": "VERIFIED_PUBLIC_EDGE",
+          "effectiveRevision": "2",
+          "publishedRevision": "2",
+          "publicEntryRef": "cf000000-0000-4000-8000-000000000031",
+          "probe": {
+            "ack": {
+              "scope": {
+                "chainId": "cf000000-0000-4000-8000-000000000003",
+                "profileId": "cf000000-0000-4000-8000-000000000007",
+                "protocol": "VLESS",
+                "role": "DEFAULT",
+                "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+              },
+              "fence": {
+                "nodeId": "cf000000-0000-4000-8000-000000000071",
+                "assignmentId": "cf000000-0000-4000-8000-000000000041",
+                "assignmentGeneration": "12",
+                "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+                "operationId": "cf000000-0000-4000-8000-000000000061",
+                "desiredRevision": "21",
+                "documentRevision": "18",
+                "topologyRevision": "2",
+                "profileGeneration": "1",
+                "entitlementRevision": "8",
+                "revocationRevision": "11"
+              },
+              "configRef": "cf000000-0000-4000-8000-000000000021",
+              "verifiedAt": "2026-12-24T11:00:00Z",
+              "runtimeDigest": "fixture-local-outcome-A"
+            },
+            "publicEntryRef": "cf000000-0000-4000-8000-000000000031",
+            "publishedRevision": "2",
+            "observedAt": "2026-12-24T11:01:00Z",
+            "validUntil": "2026-12-24T11:50:00Z"
+          }
+        }
+      },
+      "B": {
+        "scope": {
+          "chainId": "cf000000-0000-4000-8000-000000000004",
+          "profileId": "cf000000-0000-4000-8000-000000000008",
+          "protocol": "VLESS",
+          "role": "ROUTE",
+          "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+        },
+        "fence": {
+          "nodeId": "cf000000-0000-4000-8000-000000000072",
+          "assignmentId": "cf000000-0000-4000-8000-000000000042",
+          "assignmentGeneration": "12",
+          "agentIncarnation": "cf000000-0000-4000-8000-000000000052",
+          "operationId": "cf000000-0000-4000-8000-000000000062",
+          "desiredRevision": "21",
+          "documentRevision": "18",
+          "topologyRevision": "2",
+          "profileGeneration": "1",
+          "entitlementRevision": "8",
+          "revocationRevision": "11"
+        },
+        "configRef": "cf000000-0000-4000-8000-000000000022",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "BB",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {
+          "scope": {
+            "chainId": "cf000000-0000-4000-8000-000000000004",
+            "profileId": "cf000000-0000-4000-8000-000000000008",
+            "protocol": "VLESS",
+            "role": "ROUTE",
+            "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+          },
+          "fence": {
+            "nodeId": "cf000000-0000-4000-8000-000000000072",
+            "assignmentId": "cf000000-0000-4000-8000-000000000042",
+            "assignmentGeneration": "12",
+            "agentIncarnation": "cf000000-0000-4000-8000-000000000052",
+            "operationId": "cf000000-0000-4000-8000-000000000062",
+            "desiredRevision": "21",
+            "documentRevision": "18",
+            "topologyRevision": "2",
+            "profileGeneration": "1",
+            "entitlementRevision": "8",
+            "revocationRevision": "11"
+          },
+          "configRef": "cf000000-0000-4000-8000-000000000022",
+          "verifiedAt": "2026-12-24T11:00:00Z",
+          "runtimeDigest": "fixture-local-outcome-B"
+        },
+        "path": {
+          "ingress": "VERIFIED_PUBLIC_EDGE",
+          "effectiveRevision": "2",
+          "publishedRevision": "2",
+          "publicEntryRef": "cf000000-0000-4000-8000-000000000032",
+          "probe": {
+            "ack": {
+              "scope": {
+                "chainId": "cf000000-0000-4000-8000-000000000004",
+                "profileId": "cf000000-0000-4000-8000-000000000008",
+                "protocol": "VLESS",
+                "role": "ROUTE",
+                "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+              },
+              "fence": {
+                "nodeId": "cf000000-0000-4000-8000-000000000072",
+                "assignmentId": "cf000000-0000-4000-8000-000000000042",
+                "assignmentGeneration": "12",
+                "agentIncarnation": "cf000000-0000-4000-8000-000000000052",
+                "operationId": "cf000000-0000-4000-8000-000000000062",
+                "desiredRevision": "21",
+                "documentRevision": "18",
+                "topologyRevision": "2",
+                "profileGeneration": "1",
+                "entitlementRevision": "8",
+                "revocationRevision": "11"
+              },
+              "configRef": "cf000000-0000-4000-8000-000000000022",
+              "verifiedAt": "2026-12-24T11:00:00Z",
+              "runtimeDigest": "fixture-local-outcome-B"
+            },
+            "publicEntryRef": "cf000000-0000-4000-8000-000000000032",
+            "publishedRevision": "2",
+            "observedAt": "2026-12-24T11:01:00Z",
+            "validUntil": "2026-12-24T11:50:00Z"
+          }
+        }
+      },
+      "C": {
+        "scope": {
+          "chainId": "ce000000-0000-4000-8000-000000000004",
+          "profileId": "ce000000-0000-4000-8000-000000000008",
+          "protocol": "AWG",
+          "role": "ROUTE",
+          "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+        },
+        "fence": {
+          "nodeId": "ce000000-0000-4000-8000-000000000005",
+          "assignmentId": "ce000000-0000-4000-8000-000000000030",
+          "assignmentGeneration": "12",
+          "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+          "operationId": "ce000000-0000-4000-8000-000000000031",
+          "desiredRevision": "21",
+          "documentRevision": "18",
+          "topologyRevision": "2",
+          "profileGeneration": "1",
+          "entitlementRevision": "8",
+          "revocationRevision": "11"
+        },
+        "configRef": "cf000000-0000-4000-8000-000000000023",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "CC",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {
+          "scope": {
+            "chainId": "ce000000-0000-4000-8000-000000000004",
+            "profileId": "ce000000-0000-4000-8000-000000000008",
+            "protocol": "AWG",
+            "role": "ROUTE",
+            "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+          },
+          "fence": {
+            "nodeId": "ce000000-0000-4000-8000-000000000005",
+            "assignmentId": "ce000000-0000-4000-8000-000000000030",
+            "assignmentGeneration": "12",
+            "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+            "operationId": "ce000000-0000-4000-8000-000000000031",
+            "desiredRevision": "21",
+            "documentRevision": "18",
+            "topologyRevision": "2",
+            "profileGeneration": "1",
+            "entitlementRevision": "8",
+            "revocationRevision": "11"
+          },
+          "configRef": "cf000000-0000-4000-8000-000000000023",
+          "verifiedAt": "2026-12-24T11:00:00Z",
+          "runtimeDigest": "fixture-local-runtime-digest"
+        },
+        "path": {
+          "ingress": "VERIFIED_PUBLIC_EDGE",
+          "effectiveRevision": "2",
+          "publishedRevision": "2",
+          "publicEntryRef": "cf000000-0000-4000-8000-000000000034",
+          "probe": {
+            "ack": {
+              "scope": {
+                "chainId": "ce000000-0000-4000-8000-000000000004",
+                "profileId": "ce000000-0000-4000-8000-000000000008",
+                "protocol": "AWG",
+                "role": "ROUTE",
+                "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+              },
+              "fence": {
+                "nodeId": "ce000000-0000-4000-8000-000000000005",
+                "assignmentId": "ce000000-0000-4000-8000-000000000030",
+                "assignmentGeneration": "12",
+                "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+                "operationId": "ce000000-0000-4000-8000-000000000031",
+                "desiredRevision": "21",
+                "documentRevision": "18",
+                "topologyRevision": "2",
+                "profileGeneration": "1",
+                "entitlementRevision": "8",
+                "revocationRevision": "11"
+              },
+              "configRef": "cf000000-0000-4000-8000-000000000023",
+              "verifiedAt": "2026-12-24T11:00:00Z",
+              "runtimeDigest": "fixture-local-runtime-digest"
+            },
+            "publicEntryRef": "cf000000-0000-4000-8000-000000000034",
+            "publishedRevision": "2",
+            "observedAt": "2026-12-24T11:01:00Z",
+            "validUntil": "2026-12-24T11:50:00Z"
+          }
+        }
+      },
+      "D": {
+        "scope": {
+          "chainId": "cf000000-0000-4000-8000-000000000004",
+          "profileId": "cf000000-0000-4000-8000-000000000010",
+          "protocol": "WG",
+          "role": "ROUTE",
+          "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+        },
+        "fence": {
+          "nodeId": "cf000000-0000-4000-8000-000000000074",
+          "assignmentId": "cf000000-0000-4000-8000-000000000044",
+          "assignmentGeneration": "12",
+          "agentIncarnation": "cf000000-0000-4000-8000-000000000054",
+          "operationId": "cf000000-0000-4000-8000-000000000064",
+          "desiredRevision": "21",
+          "documentRevision": "18",
+          "topologyRevision": "2",
+          "profileGeneration": "1",
+          "entitlementRevision": "8",
+          "revocationRevision": "11"
+        },
+        "configRef": "cf000000-0000-4000-8000-000000000024",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "BB",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {
+          "scope": {
+            "chainId": "cf000000-0000-4000-8000-000000000004",
+            "profileId": "cf000000-0000-4000-8000-000000000010",
+            "protocol": "WG",
+            "role": "ROUTE",
+            "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+          },
+          "fence": {
+            "nodeId": "cf000000-0000-4000-8000-000000000074",
+            "assignmentId": "cf000000-0000-4000-8000-000000000044",
+            "assignmentGeneration": "12",
+            "agentIncarnation": "cf000000-0000-4000-8000-000000000054",
+            "operationId": "cf000000-0000-4000-8000-000000000064",
+            "desiredRevision": "21",
+            "documentRevision": "18",
+            "topologyRevision": "2",
+            "profileGeneration": "1",
+            "entitlementRevision": "8",
+            "revocationRevision": "11"
+          },
+          "configRef": "cf000000-0000-4000-8000-000000000024",
+          "verifiedAt": "2026-12-24T11:00:00Z",
+          "runtimeDigest": "fixture-local-outcome-D"
+        },
+        "path": {
+          "ingress": "VERIFIED_PUBLIC_EDGE",
+          "effectiveRevision": "2",
+          "publishedRevision": "2",
+          "publicEntryRef": "cf000000-0000-4000-8000-000000000032",
+          "probe": {
+            "ack": {
+              "scope": {
+                "chainId": "cf000000-0000-4000-8000-000000000004",
+                "profileId": "cf000000-0000-4000-8000-000000000010",
+                "protocol": "WG",
+                "role": "ROUTE",
+                "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+              },
+              "fence": {
+                "nodeId": "cf000000-0000-4000-8000-000000000074",
+                "assignmentId": "cf000000-0000-4000-8000-000000000044",
+                "assignmentGeneration": "12",
+                "agentIncarnation": "cf000000-0000-4000-8000-000000000054",
+                "operationId": "cf000000-0000-4000-8000-000000000064",
+                "desiredRevision": "21",
+                "documentRevision": "18",
+                "topologyRevision": "2",
+                "profileGeneration": "1",
+                "entitlementRevision": "8",
+                "revocationRevision": "11"
+              },
+              "configRef": "cf000000-0000-4000-8000-000000000024",
+              "verifiedAt": "2026-12-24T11:00:00Z",
+              "runtimeDigest": "fixture-local-outcome-D"
+            },
+            "publicEntryRef": "cf000000-0000-4000-8000-000000000032",
+            "publishedRevision": "2",
+            "observedAt": "2026-12-24T11:01:00Z",
+            "validUntil": "2026-12-24T11:50:00Z"
+          }
+        }
+      }
+    },
+    "context": {
+      "sourceTrusted": true,
+      "currentAuthorityWatermark": "41",
+      "writerOnline": true,
+      "offlineEntitlementConfirmed": true,
+      "now": "2026-12-24T11:10:00Z",
+      "protocols": [
+        "VLESS"
+      ],
+      "country": null
+    },
+    "cases": [
+      {
+        "name": "two-independent-vless-entries-one-header",
+        "expect": {
+          "entries": [
+            "A",
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "json-or-vless-view-with-a-down",
+        "state": {
+          "profiles": {
+            "A": {
+              "availability": "UNAVAILABLE"
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-unknown-does-not-mask-b",
+        "state": {
+          "profiles": {
+            "A": {
+              "availability": "UNKNOWN"
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-stale-profile-does-not-mask-b",
+        "state": {
+          "profiles": {
+            "A": {
+              "fence": {
+                "profileGeneration": "2"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-stale-document-bound-ack-with-unchanged-topology",
+        "state": {
+          "profiles": {
+            "A": {
+              "fence": {
+                "documentRevision": "19"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-superseding-deny-with-unchanged-topology",
+        "state": {
+          "profiles": {
+            "A": {
+              "access": "DENY"
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-tombstoned-with-unchanged-topology",
+        "state": {
+          "profiles": {
+            "A": {
+              "kind": "TOMBSTONE"
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-verification-must-be-fresh",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "probe": {
+                  "validUntil": "2026-12-24T11:10:00Z"
+                }
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "foreign-descriptor-not-used-for-a",
+        "bindings": {
+          "cf000000-0000-4000-8000-000000000021": {
+            "scope": {
+              "subscriptionId": "cf000000-0000-4000-8000-000000000002"
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "equal-revision-foreign-chain-not-used-for-a",
+        "state": {
+          "profiles": {
+            "A": {
+              "scope": {
+                "chainId": "cf000000-0000-4000-8000-000000000004"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "effective-is-not-currently-published",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "effectiveRevision": "3"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "published-revision-must-still-match",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "publishedRevision": "3"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "standby-binding-cannot-replace-active",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "publicEntryRef": "cf000000-0000-4000-8000-000000000033"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "no-direct-real-fallback",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "ingress": "DIRECT_REAL"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "no-inner-hop-fallback",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "ingress": "INNER_HOP"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "no-other-country-fallback-for-explicit-selection",
+        "state": {
+          "context": {
+            "country": "AA"
+          },
+          "profiles": {
+            "A": {
+              "availability": "UNAVAILABLE"
+            }
+          }
+        },
+        "expect": {
+          "error": "UNAVAILABLE"
+        }
+      },
+      {
+        "name": "country-uses-verified-not-operator-label",
+        "state": {
+          "context": {
+            "country": "AA"
+          },
+          "profiles": {
+            "A": {
+              "verifiedCountry": null
+            }
+          }
+        },
+        "expect": {
+          "error": "UNAVAILABLE"
+        }
+      },
+      {
+        "name": "no-live-fanout-when-none-usable",
+        "state": {
+          "profiles": {
+            "A": {
+              "availability": "UNKNOWN"
+            },
+            "B": {
+              "availability": "UNAVAILABLE"
+            }
+          }
+        },
+        "expect": {
+          "error": "UNAVAILABLE"
+        }
+      },
+      {
+        "name": "tunnel-configs-are-separate-from-vless",
+        "state": {
+          "context": {
+            "protocols": [
+              "AWG",
+              "WG"
+            ]
+          }
+        },
+        "expect": {
+          "entries": [
+            "C",
+            "D"
+          ]
+        }
+      },
+      {
+        "name": "entitlement-revoked-removes-publishability-before-local-ack",
+        "state": {
+          "owner": {
+            "entitlement": {
+              "enabled": false,
+              "disableReasons": [
+                "REVOKED"
+              ]
+            }
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "disabled-entitlement-unchanged-topology",
+        "state": {
+          "owner": {
+            "entitlement": {
+              "enabled": false,
+              "disableReasons": [
+                "MANUAL"
+              ]
+            }
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "expired-entitlement-unchanged-topology",
+        "state": {
+          "owner": {
+            "entitlement": {
+              "expiresAt": "2026-12-24T11:10:00Z"
+            }
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "positive-finite-quota-does-not-override-exhaustion",
+        "state": {
+          "owner": {
+            "entitlement": {
+              "quotaBytes": "7",
+              "disableReasons": [
+                "QUOTA_EXHAUSTED"
+              ]
+            }
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "zero-quota-unchanged-topology",
+        "state": {
+          "owner": {
+            "entitlement": {
+              "quotaBytes": "0",
+              "disableReasons": [
+                "QUOTA_EXHAUSTED"
+              ]
+            }
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "rotated-bearer-denied-even-with-cached-snapshot",
+        "state": {
+          "context": {
+            "writerOnline": false
+          },
+          "caller": {
+            "credentialCurrent": false
+          }
+        },
+        "expect": {
+          "error": "UNAUTHENTICATED"
+        }
+      },
+      {
+        "name": "new-bearer-cannot-hit-old-cache-binding",
+        "state": {
+          "caller": {
+            "bearerRevision": "44"
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "untrusted-source-not-200-or-empty",
+        "state": {
+          "context": {
+            "sourceTrusted": false
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "cannot-prove-current-revocation-watermark",
+        "state": {
+          "context": {
+            "writerOnline": false,
+            "currentAuthorityWatermark": "42"
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "equal-feed-revision-foreign-subscription",
+        "snapshot": {
+          "subscriptionId": "cf000000-0000-4000-8000-000000000002"
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "reject-stale-revision-with-js-precision-collision",
+        "snapshot": {
+          "revision": "9007199254740992"
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "refuse-unissued-newer-snapshot-too",
+        "snapshot": {
+          "revision": "9007199254740994"
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "writer-loss-still-trusted-before-cap",
+        "state": {
+          "context": {
+            "writerOnline": false,
+            "now": "2026-12-24T11:29:59Z"
+          }
+        },
+        "expect": {
+          "entries": [
+            "A",
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "writer-loss-at-cap-fails-closed",
+        "state": {
+          "context": {
+            "writerOnline": false,
+            "now": "2026-12-24T11:30:00Z"
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "writer-loss-capped-by-earlier-expiry",
+        "state": {
+          "context": {
+            "writerOnline": false
+          },
+          "owner": {
+            "entitlement": {
+              "expiresAt": "2026-12-24T11:10:00Z"
+            }
+          }
+        },
+        "snapshot": {
+          "header": {
+            "quotaBytes": null,
+            "expiresAt": "2026-12-24T11:10:00Z",
+            "usage": {
+              "upBytes": "0",
+              "downBytes": "17",
+              "observedAt": "2026-12-24T11:00:00Z",
+              "reason": null
+            }
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "writer-loss-offline-entitlement-not-confirmed",
+        "state": {
+          "context": {
+            "writerOnline": false,
+            "offlineEntitlementConfirmed": false
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "deferred-duration-not-unlimited-offline",
+        "state": {
+          "context": {
+            "writerOnline": false
+          },
+          "owner": {
+            "header": {
+              "quotaBytes": null,
+              "pendingDurationMs": "3600000",
+              "usage": {
+                "upBytes": null,
+                "downBytes": null,
+                "observedAt": null,
+                "reason": "NOT_OBSERVED"
+              }
+            },
+            "entitlement": {
+              "pendingDurationMs": "3600000"
+            }
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        },
+        "replaceHeader": {
+          "quotaBytes": null,
+          "pendingDurationMs": "3600000",
+          "usage": {
+            "upBytes": null,
+            "downBytes": null,
+            "observedAt": null,
+            "reason": "NOT_OBSERVED"
+          }
+        }
+      },
+      {
+        "name": "valid-until-is-exclusive",
+        "state": {
+          "context": {
+            "now": "2026-12-24T12:00:00Z"
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "future-snapshot-not-current",
+        "state": {
+          "owner": {
+            "asOf": "2026-12-24T11:11:00Z"
+          }
+        },
+        "snapshot": {
+          "asOf": "2026-12-24T11:11:00Z"
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "duplicate-profile-id-on-different-profile",
+        "entryMutations": [
+          {
+            "index": 1,
+            "set": {
+              "scope": {
+                "profileId": "cf000000-0000-4000-8000-000000000007"
+              },
+              "descriptor": {
+                "scope": {
+                  "profileId": "cf000000-0000-4000-8000-000000000007"
+                }
+              }
+            }
+          }
+        ],
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "duplicate-scope-with-different-profile-id",
+        "entryMutations": [
+          {
+            "index": 3,
+            "set": {
+              "scope": {
+                "chainId": "cf000000-0000-4000-8000-000000000004",
+                "profileId": "cf000000-0000-4000-8000-000000000010",
+                "protocol": "VLESS",
+                "role": "ROUTE",
+                "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+              },
+              "descriptor": {
+                "scope": {
+                  "chainId": "cf000000-0000-4000-8000-000000000004",
+                  "profileId": "cf000000-0000-4000-8000-000000000010",
+                  "protocol": "VLESS",
+                  "role": "ROUTE",
+                  "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+                },
+                "configRef": "cf000000-0000-4000-8000-000000000024"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "do-not-alias-config-reference-across-profiles",
+        "entryMutations": [
+          {
+            "index": 1,
+            "set": {
+              "descriptor": {
+                "configRef": "cf000000-0000-4000-8000-000000000021"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "foreign-subscription-cannot-join-snapshot",
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "scope": {
+                "chainId": "cf000000-0000-4000-8000-000000000003",
+                "profileId": "cf000000-0000-4000-8000-000000000007",
+                "protocol": "VLESS",
+                "role": "DEFAULT",
+                "subscriptionId": "cf000000-0000-4000-8000-000000000002"
+              },
+              "descriptor": {
+                "scope": {
+                  "chainId": "cf000000-0000-4000-8000-000000000003",
+                  "profileId": "cf000000-0000-4000-8000-000000000007",
+                  "protocol": "VLESS",
+                  "role": "DEFAULT",
+                  "subscriptionId": "cf000000-0000-4000-8000-000000000002"
+                },
+                "configRef": "cf000000-0000-4000-8000-000000000021"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "descriptor-cannot-describe-another-profile",
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "descriptor": {
+                "scope": {
+                  "chainId": "cf000000-0000-4000-8000-000000000004",
+                  "profileId": "cf000000-0000-4000-8000-000000000008",
+                  "protocol": "VLESS",
+                  "role": "ROUTE",
+                  "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          }
+        ],
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "foreign-owner-account-cannot-borrow-equal-subscription-revision",
+        "state": {
+          "owner": {
+            "accountId": "cf000000-0000-4000-8000-000000000003"
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "foreign-entitlement-owner-cannot-authorize-root",
+        "state": {
+          "owner": {
+            "entitlement": {
+              "subscriptionId": "cf000000-0000-4000-8000-000000000002"
+            }
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "same-root-revision-but-wrong-logical-header",
+        "snapshot": {
+          "header": {
+            "usage": {
+              "downBytes": "0"
+            }
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "no-trusted-clock-cannot-validate-feed-freshness",
+        "state": {
+          "context": {
+            "now": null
+          }
+        },
+        "expect": {
+          "error": "UNTRUSTED_SNAPSHOT"
+        }
+      },
+      {
+        "name": "down-a-real-snapshot-keeps-single-owner-header-and-b",
+        "snapshotName": "one-entry-down",
+        "state": {
+          "owner": {
+            "revision": "9007199254740994"
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "unresolvable-a-profile-does-not-mask-b",
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "scope": {
+                "profileId": "cf000000-0000-4000-8000-000000000099"
+              },
+              "descriptor": {
+                "scope": {
+                  "profileId": "cf000000-0000-4000-8000-000000000099"
+                }
+              }
+            }
+          }
+        ],
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "missing-a-config-ref-resolution-does-not-mask-b",
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "descriptor": {
+                "configRef": "cf000000-0000-4000-8000-000000000099"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "foreign-ref-in-a-with-original-wire-scope-does-not-mask-b",
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "descriptor": {
+                "configRef": "cf000000-0000-4000-8000-000000000091"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "old-a-ref-in-cache-does-not-mask-b",
+        "state": {
+          "context": {
+            "writerOnline": false
+          }
+        },
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "descriptor": {
+                "configRef": "cf000000-0000-4000-8000-000000000082"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "old-a-ref-replayed-through-ack-and-probe-still-fails-live-binding",
+        "state": {
+          "profiles": {
+            "A": {
+              "acceptedAck": {
+                "configRef": "cf000000-0000-4000-8000-000000000082"
+              },
+              "path": {
+                "probe": {
+                  "ack": {
+                    "configRef": "cf000000-0000-4000-8000-000000000082"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "descriptor": {
+                "configRef": "cf000000-0000-4000-8000-000000000082"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "swapped-a-and-b-ref-even-with-no-alias-cannot-render",
+        "entryMutations": [
+          {
+            "index": 0,
+            "set": {
+              "descriptor": {
+                "configRef": "cf000000-0000-4000-8000-000000000022"
+              }
+            }
+          },
+          {
+            "index": 1,
+            "set": {
+              "descriptor": {
+                "configRef": "cf000000-0000-4000-8000-000000000021"
+              }
+            }
+          }
+        ],
+        "expect": {
+          "error": "UNAVAILABLE"
+        }
+      },
+      {
+        "name": "fresh-a-probe-binds-precise-document-not-just-edge-revision",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "probe": {
+                  "ack": {
+                    "fence": {
+                      "documentRevision": "17"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "fresh-a-probe-binds-precise-profile-not-just-edge-revision",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "probe": {
+                  "ack": {
+                    "fence": {
+                      "profileGeneration": "0"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-probe-for-a-sibling-cannot-be-borrowed",
+        "state": {
+          "profiles": {
+            "A": {
+              "path": {
+                "probe": {
+                  "ack": {
+                    "scope": {
+                      "chainId": "cf000000-0000-4000-8000-000000000004",
+                      "profileId": "cf000000-0000-4000-8000-000000000008",
+                      "protocol": "VLESS",
+                      "role": "ROUTE",
+                      "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+                    },
+                    "fence": {
+                      "nodeId": "cf000000-0000-4000-8000-000000000072",
+                      "assignmentId": "cf000000-0000-4000-8000-000000000042",
+                      "assignmentGeneration": "12",
+                      "agentIncarnation": "cf000000-0000-4000-8000-000000000052",
+                      "operationId": "cf000000-0000-4000-8000-000000000062",
+                      "desiredRevision": "21",
+                      "documentRevision": "18",
+                      "topologyRevision": "2",
+                      "profileGeneration": "1",
+                      "entitlementRevision": "8",
+                      "revocationRevision": "11"
+                    },
+                    "configRef": "cf000000-0000-4000-8000-000000000022",
+                    "verifiedAt": "2026-12-24T11:00:00Z",
+                    "runtimeDigest": "fixture-local-outcome-B"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "a-previously-accepted-ack-cannot-outlive-revocation-watermark",
+        "state": {
+          "profiles": {
+            "A": {
+              "fence": {
+                "revocationRevision": "12"
+              }
+            }
+          }
+        },
+        "expect": {
+          "entries": [
+            "B"
+          ]
+        }
+      },
+      {
+        "name": "positive-quota-exhaustion-denies-cached-feed-while-snapshot-is-fresh",
+        "state": {
+          "owner": {
+            "entitlement": {
+              "quotaBytes": "7",
+              "disableReasons": [
+                "QUOTA_EXHAUSTED"
+              ]
+            }
+          },
+          "context": {
+            "writerOnline": false
+          }
+        },
+        "expect": {
+          "error": "SCOPE_DENIED"
+        }
+      },
+      {
+        "name": "confirmed-positive-finite-policy-with-no-restrictions-is-servable",
+        "state": {
+          "owner": {
+            "header": {
+              "quotaBytes": "7"
+            },
+            "entitlement": {
+              "quotaBytes": "7"
+            }
+          }
+        },
+        "snapshot": {
+          "header": {
+            "quotaBytes": "7"
+          }
+        },
+        "expect": {
+          "entries": [
+            "A",
+            "B"
+          ]
+        }
+      }
+    ]
+  }
+}
