@@ -1,0 +1,14 @@
+[
+  {"name":"invalid-request", "httpStatus":400, "body":{"code":"INVALID_SYNTAX", "message":"Invalid request", "retryable":false}},
+  {"name":"no-valid-credential", "httpStatus":401, "body":{"code":"UNAUTHENTICATED", "message":"Authentication required", "retryable":false}},
+  {"name":"scope-without-disclosure", "httpStatus":403, "body":{"code":"SCOPE_DENIED", "message":"Access denied", "retryable":false}},
+  {"name":"incompatible-state", "httpStatus":409, "body":{"code":"CONFLICT", "message":"Resource state does not permit this operation", "retryable":false}},
+  {"name":"stale-for-authorized-writer", "httpStatus":409, "body":{"code":"STALE_REVISION", "message":"Refresh resource before changing it", "retryable":false, "currentRevision":"9007199254740993"}},
+  {"name":"idempotency-key-reused", "httpStatus":409, "body":{"code":"IDEMPOTENCY_CONFLICT", "message":"Idempotency key already used with a different request", "retryable":false}},
+  {"name":"retired", "httpStatus":410, "body":{"code":"RETIRED", "message":"Resource retired", "retryable":false}},
+  {"name":"invalid-graph", "httpStatus":422, "body":{"code":"INVALID_GRAPH", "message":"Invalid desired topology", "retryable":false}},
+  {"name":"insufficient-role-capability", "httpStatus":422, "body":{"code":"ROLE_CAPABILITY_REQUIRED", "message":"Required role capability unavailable", "retryable":false}},
+  {"name":"cannot-negotiate", "httpStatus":426, "body":{"code":"UNSUPPORTED_PROTOCOL", "message":"No compatible managed protocol version", "retryable":false}},
+  {"name":"temporary-unavailability", "httpStatus":503, "body":{"code":"UNAVAILABLE", "message":"Service temporarily unavailable", "retryable":true}},
+  {"name":"projection-not-trusted", "httpStatus":503, "body":{"code":"UNTRUSTED_SNAPSHOT", "message":"No trusted snapshot currently available", "retryable":true}}
+]

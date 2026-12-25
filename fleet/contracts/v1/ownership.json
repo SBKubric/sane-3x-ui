@@ -1,0 +1,38 @@
+{
+  "contractsOwner": "E00",
+  "fleetModuleRoot": "fleet",
+  "migrationRegistrar": "E02",
+  "postgres": [
+    {"owner":"E02", "package":"fleet/internal/control", "schema":"fleet_core", "first":1, "last":99,
+      "tables":["account","subscription","node","chain","assignment","agent","profile","operation","outbox","audit"]},
+    {"owner":"E04", "package":"fleet/internal/topology", "schema":"fleet_topology", "first":100, "last":199,
+      "tables":[]},
+    {"owner":"E07", "package":"fleet/internal/accounting", "schema":"fleet_accounting", "first":200, "last":299,
+      "tables":["usage_event","usage_cursor","ledger","byte_grant"]},
+    {"owner":"E08", "package":"fleet/internal/feed", "schema":"fleet_feed", "first":300, "last":399,
+      "tables":["published_projection"]},
+    {"owner":"F00", "package":"fleet/internal/finance", "schema":"fleet_finance", "first":400, "last":499,
+      "tables":["finance_period","finance_publication"]}
+  ],
+  "sqlite": [
+    {"owner":"E05", "tables":["managed_bindings","applied_revision"]},
+    {"owner":"E06", "tables":["managed_usage_cursor","managed_usage_outbox","managed_grant_state"]},
+    {"owner":"F00", "tables":["finance_period","finance_publication"]}
+  ],
+  "interfaces": {
+    "E02": "Independent Go module, service, catalog, credential verification, registry, durable operation/outbox/audit and migration registration.",
+    "E03": "Local hop transport, atomic config/application and fencing; no central DDL.",
+    "E04": "Control-side graph/planning/move saga; call E02 operation and catalog interfaces, not replacement tables.",
+    "E05": "Local real credential lifecycle and verified profile report; no central table writes or usage reader.",
+    "E06": "Local accounting, fair share and escrow enforcement; no separate credential writer.",
+    "E07": "Central ledger/escrow; no catalog or feed writer.",
+    "E08": "Published subscription projection and rendering; no entitlement writer.",
+    "E09": "Isolated scoped executor and showcase; no shared DDL.",
+    "E10": "Scoped read adapter for the existing mon-server authority; no replacement health writer.",
+    "E11": "Independent fleet UI, consumes scoped read/write surfaces; no DDL.",
+    "E12": "Adoption/handback via owner interfaces; no second writer.",
+    "E13": "Recovery and writer fencing through E02/E07; no second migration registry.",
+    "F00": "Finance store/publication adapter; no finance data in feed/header/agent contracts.",
+    "T00": "Scoped cabinet/auth adapter backed by E02 and verified bindings; no second RBAC or entitlement writer."
+  }
+}

@@ -1,0 +1,13 @@
+---
+status: proposed
+---
+
+# Keep the managed wire contract and database separate from standalone
+
+[ADR 0002](../../docs/adr/0002-additive-upstream-compatibility.md) keeps existing standalone routes, auth, headers and SQLite additive. [#289](https://github.com/SBKubric/sane-3x-ui/issues/289) and W11–W13 select an independent fleet Go module and PostgreSQL writer, not a new local panel database owner. The new JSON contract is opt-in (`managed=false` unless explicitly adopted) and lives in separately versioned C0/CT/CE/CH/CF/FC/TC artifacts. A binary upgrade, enrollment in read-only `DISCOVER_ONLY`, or serving the same public subscription URL is not adoption. There is no implicit legacy protocol fallback or client-side country switch.
+
+Reuse of a legacy numeric revision or local credential ID as fleet identity was rejected: the same number can designate different state on independent chains. The new wire uses scoped UUID identity, separate decimal-string counters, strong identity/version-bound validators, and an auditable authorized replay interface. Legacy wire v1 remains byte/behavior compatible by leaving its implementation in place; the C0 schema is not applied to it. Adopt the legacy subscription bearer, keys and Default profile only via explicit reviewed mapping, not by guessing that IDs match.
+
+Artifact SemVer `1.0.0` identifies the C0 snapshot, not an on-wire version offer. Managed `/cp/v1` and `/agent/v1` are separate from product version and legacy v1; selected agent `protocolVersion` is the string `"1"`. An agent and server explicitly agree on a supported managed version and required capabilities before granting assignment or entitlement; reject an incompatible version with `426`, insufficient role capability with `422`. CT owns the exact negotiation DTO and capability vocabulary in coordination with CE/CH; do not create an alternate handshake or send `1.0.0` in `protocolVersion`. Common named definitions stay compatible within major v1. Adding a separately identified DTO is additive; adding fields to an existing strict envelope is not safe for older readers merely because they are optional. Extensions of such envelopes require reviewed negotiation or a new major as appropriate, with golden samples and old-client tests.
+
+A single E02 PostgreSQL migration registry consumes package-owned namespace/range reservations rather than one shared migration file or DDL in every adapter. E00 alone edits common schemas/goldens by downstream review; E02 alone registers executable migrations. Scope and schema changes must not introduce a second ledger, entitlement writer, or role registry. C0 checks the reservations but creates no database objects.

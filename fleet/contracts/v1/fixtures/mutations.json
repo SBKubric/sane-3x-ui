@@ -1,0 +1,66 @@
+[
+  {
+    "name":"create-with-key-only", "existing":false,
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "scope":"create-A", "fingerprint":"fixture-create"},
+    "expected":{"newOperation":true}
+  },
+  {
+    "name":"create-missing-idempotency-key", "authorized":true, "existing":false,
+    "request":{"scope":"create-A", "fingerprint":"fixture-create"},
+    "expected":{"code":"INVALID_SYNTAX"}
+  },
+  {
+    "name":"update-missing-idempotency-key", "authorized":true, "existing":true, "currentETag":"\"fixture-A-2\"",
+    "request":{"If-Match":"\"fixture-A-2\"", "scope":"update-A", "fingerprint":"fixture-update"},
+    "expected":{"code":"INVALID_SYNTAX"}
+  },
+  {
+    "name":"create-does-not-send-if-match", "existing":false,
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-A-2\"", "scope":"create-A", "fingerprint":"fixture-create"},
+    "expected":{"code":"INVALID_SYNTAX"}
+  },
+  {
+    "name":"existing-needs-scoped-if-match", "existing":true, "currentETag":"\"fixture-A-2\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "scope":"update-A", "fingerprint":"fixture-update"},
+    "expected":{"code":"INVALID_SYNTAX"}
+  },
+  {
+    "name":"matching-scoped-if-match", "existing":true, "currentETag":"\"fixture-A-2\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-A-2\"", "scope":"update-A", "fingerprint":"fixture-update"},
+    "expected":{"newOperation":true}
+  },
+  {
+    "name":"equal-numeric-revision-different-chain", "existing":true, "currentETag":"\"fixture-B-2\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-A-2\"", "scope":"update-B", "fingerprint":"fixture-update"},
+    "expected":{"code":"STALE_REVISION"}
+  },
+  {
+    "name":"equal-numeric-revision-different-representation-version", "existing":true, "currentETag":"\"fixture-A-v1-2\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-A-other-version-2\"", "scope":"update-A", "fingerprint":"fixture-update"},
+    "expected":{"code":"STALE_REVISION"}
+  },
+  {
+    "name":"replay-after-revision-advanced", "existing":true, "currentETag":"\"fixture-A-3\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-A-2\"", "scope":"update-A", "fingerprint":"fixture-update"},
+    "cached":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "scope":"update-A", "fingerprint":"fixture-update", "operationId":"d0000000-0000-4000-8000-000000000002"},
+    "expected":{"operationId":"d0000000-0000-4000-8000-000000000002"}
+  },
+  {
+    "name":"replay-different-request-conflicts", "existing":true, "currentETag":"\"fixture-A-3\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-A-2\"", "scope":"update-A", "fingerprint":"different-request"},
+    "cached":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "scope":"update-A", "fingerprint":"fixture-update", "operationId":"d0000000-0000-4000-8000-000000000002"},
+    "expected":{"code":"IDEMPOTENCY_CONFLICT"}
+  },
+  {
+    "name":"revoked-authorization-does-not-reveal-cached-operation", "authorized":false, "existing":true, "currentETag":"\"fixture-A-3\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-A-2\"", "scope":"update-A", "fingerprint":"fixture-update"},
+    "cached":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "scope":"update-A", "fingerprint":"fixture-update", "operationId":"d0000000-0000-4000-8000-000000000002"},
+    "expected":{"code":"SCOPE_DENIED"}
+  },
+  {
+    "name":"replay-does-not-cross-scope", "existing":true, "currentETag":"\"fixture-B-3\"",
+    "request":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "If-Match":"\"fixture-B-2\"", "scope":"update-B", "fingerprint":"fixture-update"},
+    "cached":{"Idempotency-Key":"d0000000-0000-4000-8000-000000000001", "scope":"update-A", "fingerprint":"fixture-update", "operationId":"d0000000-0000-4000-8000-000000000002"},
+    "expected":{"code":"STALE_REVISION"}
+  }
+]
