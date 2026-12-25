@@ -1,0 +1,57 @@
+{
+  "kind": "synthetic_fairshare_vectors",
+  "cases": [
+    {
+      "name": "mixed aliases, one share; join, leave, and zero usable capacity",
+      "capacity_Bps": 101,
+      "direction": "up",
+      "bindings": [
+        ["VLESS", "a-v", "alpha"], ["AWG", "a-a", "alpha"], ["WG", "a-w", "alpha"],
+        ["VLESS", "b", "beta"], ["WG", "c", "gamma"], ["AWG", "probe", null]
+      ],
+      "frames": {
+        "mixed": [
+          ["VLESS", "a-v", 30, 5, 25, true], ["AWG", "a-a", 3, 3, 9, true], ["WG", "a-w", 10, 2, 0, false],
+          ["VLESS", "b", 0, 3, 101, true], ["WG", "c", 0, 0, 0, false], ["AWG", "probe", 1000, 10, 50, true]
+        ],
+        "join": [
+          ["WG", "c", 11, 1, 0, false], ["AWG", "probe", 1000, 10, 50, true], ["VLESS", "b", 0, 3, 101, true],
+          ["AWG", "a-a", 3, 3, 9, true], ["WG", "a-w", 10, 2, 0, false], ["VLESS", "a-v", 30, 5, 25, true]
+        ],
+        "leave": [
+          ["VLESS", "a-v", 0, 0, 0, false], ["AWG", "a-a", 0, 0, 0, false], ["WG", "a-w", 0, 0, 0, false],
+          ["VLESS", "b", 200, 3, 0, true], ["WG", "c", 0, 0, 0, false], ["AWG", "probe", 1000, 10, 50, true]
+        ],
+        "no_usable_capacity": [
+          ["VLESS", "a-v", 0, 0, 0, false], ["AWG", "a-a", 0, 0, 0, false], ["WG", "a-w", 0, 0, 0, false],
+          ["VLESS", "b", 200, 0, 0, true], ["WG", "c", 0, 0, 0, false], ["AWG", "probe", 1000, 130, 50, true]
+        ]
+      },
+      "timeline": [
+        [4, "mixed", "startup_degraded", "warming_window", null],
+        [6, "mixed", "ready", null, ["unshaped", 91, {}]],
+        [7, "mixed", "ready", null, ["shaped", 91, {"alpha": 46, "beta": 45}]],
+        [8, "join", "ready", null, ["shaped", 91, {"alpha": 40, "beta": 40, "gamma": 11}]],
+        [9, "leave", "ready", null, ["shaped", 91, {"beta": 91}]],
+        [10, "no_usable_capacity", "ready", null, ["shaped", 0, {"beta": 0}]]
+      ]
+    },
+    {
+      "name": "blocked demand hits 90 percent of net capacity; a technical queue does not block exit",
+      "capacity_Bps": 100,
+      "direction": "down",
+      "bindings": [["VLESS", "a", "alpha"], ["WG", "probe", null]],
+      "frames": {
+        "blocked": [["VLESS", "a", 32, 8, 40, true], ["WG", "probe", 500, 20, 700, true]],
+        "low": [["VLESS", "a", 5, 4, 0, false], ["WG", "probe", 500, 20, 700, true]]
+      },
+      "timeline": [
+        [4, "blocked", "startup_degraded", "warming_window", null],
+        [6, "blocked", "ready", null, ["unshaped", 80, {}]],
+        [7, "blocked", "ready", null, ["shaped", 80, {"alpha": 72}]],
+        [12, "low", "ready", null, ["shaped", 80, {"alpha": 5}]],
+        [13, "low", "ready", null, ["unshaped", 80, {}]]
+      ]
+    }
+  ]
+}
