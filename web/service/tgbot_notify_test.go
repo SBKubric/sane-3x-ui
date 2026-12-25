@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -157,21 +158,40 @@ func TestNotifyChannelByChatId(t *testing.T) {
 	}
 }
 
-// notifyUnsetWarnings counts the warnings about the missing channel in the
-// panel's log buffer since the marker was logged. The buffer is a ring the
-// rest of the package fills, so a count of the whole buffer can lose a line
-// at its old end; the newest lines down to the marker are this test's own.
-func notifyUnsetWarnings(marker string) int {
+// GetLogs returns the newest entries first. Only count warnings newer than
+// this run's marker, even when the ring has dropped older warnings.
+func notifyUnsetWarnings(lines []string, marker string) (int, bool) {
 	n := 0
-	for _, line := range logger.GetLogs(10000, "WARNING") {
+	for _, line := range lines {
 		if strings.Contains(line, marker) {
-			return n
+			return n, true
 		}
-		if strings.Contains(line, "no notification channel") {
+		if strings.Contains(line, "WARNING - Telegram: no notification channel is set") {
 			n++
 		}
 	}
-	return n
+	return 0, false
+}
+
+func TestNotifyUnsetWarningsFullRing(t *testing.T) {
+	// Model a three-entry ring without flooding the package's shared log.
+	const warning = "WARNING - Telegram: no notification channel is set"
+	const marker = "test marker"
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  int
+		found bool
+	}{
+		{"stale only", []string{"other", marker, warning}, 0, true},
+		{"oldest evicted", []string{warning, "other", marker}, 1, true},
+		{"duplicate", []string{warning, warning, marker}, 2, true},
+		{"marker evicted", []string{warning, "other", "other"}, 0, false},
+	} {
+		if got, found := notifyUnsetWarnings(tc.lines, marker); got != tc.want || found != tc.found {
+			t.Errorf("%s: got (%d, %t), want (%d, %t)", tc.name, got, found, tc.want, tc.found)
+		}
+	}
 }
 
 // TestNotifyChannelUnsetSendsNothing: with no channel set the notifications
@@ -179,9 +199,9 @@ func notifyUnsetWarnings(marker string) int {
 // admins, monitoring events stay un-notified, and the log says why once.
 func TestNotifyChannelUnsetSendsNothing(t *testing.T) {
 	tg, fake := notifyBotFixture(t, "")
-	// An earlier test of the package may have logged the missing channel
-	// already; the warning is once per stretch without a channel.
-	notifyChannelWarned.Store(false)
+	// Start a fresh stretch without a channel, then restore the caller's state.
+	prevWarned := notifyChannelWarned.Swap(false)
+	t.Cleanup(func() { notifyChannelWarned.Store(prevWarned) })
 	marker := fmt.Sprintf("test marker %s %d", t.Name(), time.Now().UnixNano())
 	logger.Warning(marker)
 
@@ -207,7 +227,11 @@ func TestNotifyChannelUnsetSendsNothing(t *testing.T) {
 		t.Errorf("the admin got %q, want the backup only", admin)
 	}
 
-	if n := notifyUnsetWarnings(marker); n != 1 {
+	n, found := notifyUnsetWarnings(logger.GetLogs(math.MaxInt, "WARNING"), marker)
+	if !found {
+		t.Fatal("missing log marker: cannot verify warning count")
+	}
+	if n != 1 {
 		t.Errorf("warned %d times, want once", n)
 	}
 }

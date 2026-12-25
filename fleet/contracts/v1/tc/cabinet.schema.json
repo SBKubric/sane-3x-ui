@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/tc/cabinet.schema.json",
+  "title": "Fleet TC v1 Telegram Mini App cabinet DTOs",
+  "description": "Preparation slice: use a named definition. Body shapes do not verify credentials or authorize a request.",
+  "not": {},
+  "$defs": {
+    "TelegramExchangeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["initData"],
+      "properties": {
+        "initData": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque, untrusted Telegram initData carried only in the HTTPS exchange request body. Shape validation is not proof validation."
+        }
+      }
+    },
+    "TelegramExchangeResult": {
+      "oneOf": [
+        {"$ref": "#/$defs/SubscriberSession"},
+        {"$ref": "#/$defs/RequestGateSession"}
+      ],
+      "description": "Only issued after server verification, replay checks, and server-side binding resolution. Never grants an admin session."
+    },
+    "SubscriberSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "accountId", "expiresAt"],
+      "properties": {
+        "kind": {"const": "subscriber"},
+        "accountId": {"$ref": "../common.schema.json#/$defs/AccountId"},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      }
+    },
+    "RequestGateSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "expiresAt"],
+      "properties": {
+        "kind": {"const": "request-gate"},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      },
+      "description": "Request-gate-only session for a verified unbound Telegram subject. Carries no subscriber account or Telegram identifier in JSON."
+    },
+    "AdminSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "scope", "role", "expiresAt"],
+      "properties": {
+        "kind": {"const": "admin"},
+        "scope": {"enum": ["central", "standalone"]},
+        "role": {"enum": ["operator", "user-support", "read-only"], "description": "Display metadata from the independently authorized admin scope, not an action grant or source of truth."},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      }
+    },
+    "AccountSwitchRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId"],
+      "properties": {"accountId": {"$ref": "../common.schema.json#/$defs/AccountId"}},
+      "description": "A selector only. The server rechecks current verified bindings before switching scope."
+    },
+    "AccountChoices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selectedAccountId", "accountIds"],
+      "properties": {
+        "selectedAccountId": {"$ref": "../common.schema.json#/$defs/AccountId"},
+        "accountIds": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "../common.schema.json#/$defs/AccountId"}}
+      },
+      "description": "Only existing verified bindings, including the selected account. IDs are selectors and not home-screen labels or credentials."
+    },
+    "RequestGateStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {"enum": ["eligible", "captcha-required", "pending", "cooldown", "blocked"]},
+        "retryAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      },
+      "if": {"properties": {"status": {"const": "cooldown"}}},
+      "then": {"required": ["retryAt"]},
+      "else": {"properties": {"retryAt": false}},
+      "description": "Status for the session's own verified subject only; not a captcha proof, submission grant, or request decision."
+    },
+    "SubscriberMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "subscriptions", "asOf"],
+      "properties": {
+        "accountId": {"$ref": "../common.schema.json#/$defs/AccountId"},
+        "subscriptions": {"$ref": "#/$defs/ManagedSubscriptionList"},
+        "asOf": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      },
+      "description": "Cabinet home summary for the current account; an empty subscriptions array is not an authentication failure."
+    },
+    "ManagedSubscriptionList": {
+      "type": "array",
+      "maxItems": 1,
+      "items": {"$ref": "#/$defs/SubscriptionSummary"},
+      "description": "A managed account has zero or one canonical subscription. Account switching selects accounts, not additional subscriptions for the same account."
+    },
+    "SubscriptionState": {
+      "enum": ["ACTIVE", "PENDING", "DISABLED", "EXPIRED"],
+      "description": "Cabinet entitlement display state, not route health, a config grant or a raw owner lifecycle enum."
+    },
+    "SubscriptionSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subscriptionId", "state", "usage", "routes"],
+      "oneOf": [{"required": ["expiresAt"]}, {"required": ["pendingDurationMs"]}],
+      "properties": {
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "state": {"$ref": "#/$defs/SubscriptionState"},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/ExpiresAt"},
+        "pendingDurationMs": {
+          "$ref": "../common.schema.json#/$defs/UnsignedDecimal",
+          "not": {"const": "0"},
+          "description": "CE deferred first-use expiry in positive decimal milliseconds; expiresAt is absent, not null."
+        },
+        "usage": {"$ref": "#/$defs/UsageSummary"},
+        "routes": {"$ref": "#/$defs/RouteSummary"}
+      }
+    },
+    "UsageSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quotaBytes"],
+      "properties": {
+        "quotaBytes": {"$ref": "../common.schema.json#/$defs/QuotaBytes"},
+        "usedBytes": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Bytes"}, {"type": "null"}]},
+        "reason": {"enum": ["NOT_OBSERVED", "STALE", "SOURCE_UNAVAILABLE"]}
+      },
+      "if": {"properties": {"quotaBytes": {"type": "null"}}},
+      "then": {"properties": {"usedBytes": false, "reason": false}},
+      "else": {
+        "required": ["usedBytes"],
+        "if": {"properties": {"usedBytes": {"type": "null"}}},
+        "then": {"required": ["reason"]},
+        "else": {"properties": {"reason": false}}
+      }
+    },
+    "RouteSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["freshness", "availableCount", "publishedCount", "observedAt"],
+      "properties": {
+        "freshness": {"enum": ["FRESH", "STALE", "UNKNOWN"]},
+        "availableCount": {"type": ["integer", "null"], "minimum": 0},
+        "publishedCount": {"type": ["integer", "null"], "minimum": 0},
+        "observedAt": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Timestamp"}, {"type": "null"}]},
+        "reason": {"enum": ["STALE_SNAPSHOT", "NOT_OBSERVED", "SOURCE_UNAVAILABLE"]}
+      },
+      "oneOf": [
+        {"properties": {"freshness": {"const": "FRESH"}, "availableCount": {"type": "integer"}, "publishedCount": {"type": "integer"}, "observedAt": {"type": "string"}, "reason": false}},
+        {"required": ["reason"], "properties": {"freshness": {"const": "STALE"}, "availableCount": {"type": "null"}, "publishedCount": {"type": "integer"}, "observedAt": {"type": "string"}, "reason": {"const": "STALE_SNAPSHOT"}}},
+        {"required": ["reason"], "properties": {"freshness": {"const": "UNKNOWN"}, "availableCount": {"type": "null"}, "publishedCount": {"type": "null"}, "observedAt": {"type": "null"}, "reason": {"enum": ["NOT_OBSERVED", "SOURCE_UNAVAILABLE"]}}}
+      ],
+      "description": "TC presentation summary, not a feed descriptor. For FRESH, availableCount <= publishedCount. For STALE, publishedCount is historical, not available capacity."
+    },
+    "SubscriberProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profileId", "subscriptionId", "chainId", "protocol"],
+      "properties": {
+        "profileId": {"$ref": "../common.schema.json#/$defs/ProfileId"},
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "protocol": {"enum": ["VLESS", "AWG", "WG"]}
+      },
+      "description": "Metadata for an authorized profile, never a descriptor, credential, config or delivery ticket."
+    },
+    "UsersPage": {
+      "allOf": [
+        {"$ref": "../common.schema.json#/$defs/Page"},
+        {"properties": {"items": {"items": {"$ref": "#/$defs/UserSummary"}}}}
+      ]
+    },
+    "UserSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accountId", "subscriptions"],
+      "properties": {
+        "accountId": {"$ref": "../common.schema.json#/$defs/AccountId"},
+        "subscriptions": {"$ref": "#/$defs/ManagedSubscriptionList"}
+      }
+    },
+    "RequestsPage": {
+      "allOf": [
+        {"$ref": "../common.schema.json#/$defs/Page"},
+        {"properties": {"items": {"items": {"$ref": "#/$defs/RequestSummary"}}}}
+      ]
+    },
+    "RequestId": {"$ref": "../common.schema.json#/$defs/UUID", "description": "Cabinet request identity, not a Telegram subject or standalone row key."},
+    "RequestSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requestId", "status", "createdAt"],
+      "properties": {
+        "requestId": {"$ref": "#/$defs/RequestId"},
+        "status": {"enum": ["PENDING", "APPROVED", "REJECTED", "CANCELLED", "EXPIRED"]},
+        "createdAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      }
+    },
+    "RequestDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision"],
+      "properties": {"decision": {"enum": ["APPROVE", "REJECT"]}}
+    },
+    "ExistingMutationHeaders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["If-Match", "Idempotency-Key"],
+      "properties": {
+        "If-Match": {"$ref": "../common.schema.json#/$defs/IfMatch"},
+        "Idempotency-Key": {"$ref": "../common.schema.json#/$defs/IdempotencyKey"}
+      },
+      "description": "Decoded modeled HTTP header values, not JSON request fields."
+    },
+    "RequestOperationResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operationId", "status", "effect"],
+      "properties": {
+        "operationId": {"$ref": "../common.schema.json#/$defs/OperationId"},
+        "status": {"enum": ["PENDING", "SUCCEEDED", "FAILED"]},
+        "effect": {"enum": ["PENDING", "COMPLETE", "PARTIAL", "NONE"]}
+      },
+      "oneOf": [
+        {"properties": {"status": {"const": "PENDING"}, "effect": {"const": "PENDING"}}},
+        {"properties": {"status": {"const": "SUCCEEDED"}, "effect": {"const": "COMPLETE"}}},
+        {"properties": {"status": {"const": "FAILED"}, "effect": {"enum": ["PARTIAL", "NONE"]}}}
+      ],
+      "description": "Authorized request-operation summary, not the CT operation or proof of effective provisioning."
+    },
+    "SafeErrorFields": {
+      "$ref": "../common.schema.json#/$defs/Error",
+      "additionalProperties": false,
+      "properties": {
+        "code": true,
+        "message": true,
+        "retryable": true
+      },
+      "if": {"properties": {"code": {"const": "UNAVAILABLE"}}},
+      "then": {"properties": {"retryable": {"const": true}}},
+      "else": {"properties": {"retryable": {"const": false}}},
+      "description": "Internal composition only. TC responses never echo credentials, targets, binding reasons, revisions or operation IDs."
+    },
+    "Error": {
+      "$ref": "#/$defs/SafeErrorFields",
+      "properties": {"code": {"enum": ["INVALID_SYNTAX", "UNAUTHENTICATED", "SCOPE_DENIED", "UNAVAILABLE"]}},
+      "description": "Non-conflict TC error. Consult operationResponses for the allowed statuses of the operation."
+    },
+    "MutationConflict": {
+      "$ref": "#/$defs/SafeErrorFields",
+      "properties": {"code": {"enum": ["STALE_REVISION", "IDEMPOTENCY_CONFLICT"]}},
+      "description": "HTTP 409 for an already authorized write only. Never an exchange, read, session switch or authorization result."
+    }
+  }
+}

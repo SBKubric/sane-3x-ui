@@ -1,0 +1,210 @@
+{
+  "contractVersion": "1.0.0",
+  "publicDefs": ["Account", "SubscriptionCreate", "SubscriptionPatch", "SubscriptionRenew", "Entitlement", "Subscription", "SubscriptionSummary", "Profile", "ProfilesPage", "ProfileIntent", "ProfileTombstone", "RealDesired", "ProfileAck"],
+  "cases": [
+    {
+      "name": "account-is-not-a-login-or-bearer",
+      "schema": "Account",
+      "wire": "{\"accountId\":\"ce000000-0000-4000-8000-000000000001\",\"displayName\":\"Фикстура CE\",\"revision\":\"9007199254740993\",\"state\":\"ACTIVE\"}",
+      "reject": [
+        {"name": "legacy-bearer-is-not-account-id", "keyword": "pattern", "set": {"accountId": "opaque-sub-token"}},
+        {"name": "no-telegram-identifier", "keyword": "additionalProperties", "set": {"telegramId": "123"}}
+      ]
+    },
+    {
+      "name": "create-explicit-opt-in-defaults",
+      "schema": "SubscriptionCreate",
+      "wire": "{\"displayName\":\"Фикстура CE\"}",
+      "reject": [
+        {"name": "numeric-zero-is-not-managed-quota", "keyword": "oneOf", "set": {"quotaBytes": 0}},
+        {"name": "no-bearer-in-create", "keyword": "additionalProperties", "set": {"subId": "fixture-bearer"}}
+      ]
+    },
+    {
+      "name": "patch-explicit-unlimited-does-not-touch-expiry",
+      "schema": "SubscriptionPatch",
+      "wire": "{\"quotaBytes\":null}",
+      "reject": [
+        {"name": "empty-patch", "keyword": "minProperties", "remove": ["quotaBytes"]},
+        {"name": "no-epoch-reset-in-patch", "keyword": "additionalProperties", "set": {"quotaEpoch": "12"}}
+      ]
+    },
+    {
+      "name": "renew-with-explicit-epoch",
+      "schema": "SubscriptionRenew",
+      "wire": "{\"expiresAt\":\"2026-12-24T12:00:00Z\",\"quotaEpoch\":\"9\"}",
+      "reject": [
+        {"name": "required-quota-epoch", "keyword": "required", "remove": ["quotaEpoch"]},
+        {"name": "absolute-and-deferred-mutually-exclusive", "keyword": "oneOf", "set": {"pendingDurationMs": "86400000"}},
+        {"name": "impossible-calendar-date", "keyword": "oneOf", "set": {"expiresAt": "2026-02-30T12:00:00Z"}}
+      ]
+    },
+    {
+      "name": "managed-unlimited-and-no-expiry",
+      "schema": "Entitlement",
+      "wire": "{\"disableReasons\":[],\"enabled\":true,\"entitlementRevision\":\"8\",\"expiresAt\":null,\"quotaBytes\":null,\"quotaEpoch\":\"9\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {"name": "missing-quota-is-not-unlimited", "keyword": "required", "remove": ["quotaBytes"]},
+        {"name": "missing-expiry-is-not-no-expiry", "keyword": "oneOf", "remove": ["expiresAt"]},
+        {"name": "desired-disabled-needs-reason", "keyword": "contains", "set": {"enabled": false}},
+        {"name": "manual-deny-cannot-be-enabled", "keyword": "not", "set": {"disableReasons": ["MANUAL"]}},
+        {"name": "unlimited-has-no-quota-exhaustion", "keyword": "not", "set": {"disableReasons": ["QUOTA_EXHAUSTED"]}}
+      ]
+    },
+    {
+      "name": "managed-deferred-is-not-no-expiry",
+      "schema": "Entitlement",
+      "wire": "{\"disableReasons\":[],\"enabled\":true,\"entitlementRevision\":\"8\",\"pendingDurationMs\":\"86400000\",\"quotaBytes\":null,\"quotaEpoch\":\"9\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {"name": "legacy-negative-is-not-deferred-representation", "keyword": "pattern", "set": {"pendingDurationMs": "-86400000"}},
+        {"name": "zero-duration-not-deferred", "keyword": "not", "set": {"pendingDurationMs": "0"}},
+        {"name": "null-cannot-disguise-deferred", "keyword": "oneOf", "set": {"expiresAt": null}}
+      ]
+    },
+    {
+      "name": "managed-zero-with-two-independent-denies",
+      "schema": "Entitlement",
+      "wire": "{\"disableReasons\":[\"MANUAL\",\"QUOTA_EXHAUSTED\"],\"enabled\":false,\"entitlementRevision\":\"8\",\"expiresAt\":null,\"quotaBytes\":\"0\",\"quotaEpoch\":\"9\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {"name": "duplicate-disable-reason", "keyword": "uniqueItems", "set": {"disableReasons": ["MANUAL", "MANUAL"]}},
+        {"name": "unregistered-reason-vocabulary", "keyword": "enum", "set": {"disableReasons": ["MANUAL", "UNKNOWN_CODE"]}},
+        {"name": "zero-quota-is-exhausted-even-when-manually-disabled", "keyword": "contains", "set": {"disableReasons": ["MANUAL"]}}
+      ]
+    },
+    {
+      "name": "summary-joins-distinct-account-subscription",
+      "schema": "Subscription",
+      "wire": "{\"accountId\":\"ce000000-0000-4000-8000-000000000001\",\"entitlement\":{\"disableReasons\":[],\"enabled\":true,\"entitlementRevision\":\"8\",\"expiresAt\":null,\"quotaBytes\":null,\"quotaEpoch\":\"9\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}",
+      "reject": [
+        {"name": "missing-account", "keyword": "required", "remove": ["accountId"]},
+        {"name": "summary-never-discloses-url", "keyword": "additionalProperties", "set": {"url": "fixture-bearer"}}
+      ]
+    },
+    {
+      "name": "subscription-summary-with-unknown-usage",
+      "schema": "SubscriptionSummary",
+      "wire": "{\"subscription\":{\"accountId\":\"ce000000-0000-4000-8000-000000000001\",\"entitlement\":{\"disableReasons\":[],\"enabled\":true,\"entitlementRevision\":\"8\",\"expiresAt\":null,\"quotaBytes\":null,\"quotaEpoch\":\"9\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"usage\":{\"downBytes\":null,\"observedAt\":null,\"reason\":\"NOT_OBSERVED\",\"upBytes\":null}}",
+      "reject": [
+        {"name": "no-usage-measurement-is-not-zero", "keyword": "type", "set": {"upBytes": "0"}, "at": ["usage"]}
+      ]
+    },
+    {
+      "name": "published-default",
+      "schema": "Profile",
+      "wire": "{\"appliedGeneration\":\"6\",\"desiredGeneration\":\"6\",\"effectiveAccess\":\"ALLOW\",\"lastVerifiedAt\":\"2026-12-24T11:00:00Z\",\"reason\":null,\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"status\":\"PUBLISHED\",\"topologyRevision\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "published-needs-runtime-ack", "keyword": "type", "set": {"lastVerifiedAt": null}},
+        {"name": "published-cannot-deny", "keyword": "const", "set": {"effectiveAccess": "DENY"}},
+        {"name": "xray-wireguard-not-native", "keyword": "enum", "set": {"protocol": "wireguard"}, "at": ["scope"]},
+        {"name": "no-local-id-in-admin-summary", "keyword": "additionalProperties", "set": {"localCredentialId": "11"}}
+      ]
+    },
+    {
+      "name": "offline-revoke-still-pending",
+      "schema": "Profile",
+      "wire": "{\"appliedGeneration\":\"6\",\"desiredGeneration\":\"7\",\"effectiveAccess\":\"ALLOW\",\"lastVerifiedAt\":\"2026-12-24T11:00:00Z\",\"reason\":\"REAL_OFFLINE\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"status\":\"REVOKING\",\"topologyRevision\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "pending-is-not-proof", "keyword": "const", "set": {"status": "REVOKED", "reason": null}},
+        {"name": "pending-needs-reason", "keyword": "enum", "set": {"reason": null}},
+        {"name": "last-observed-allow-needs-applied-generation", "keyword": "type", "set": {"appliedGeneration": null}}
+      ]
+    },
+    {
+      "name": "verified-local-deny",
+      "schema": "Profile",
+      "wire": "{\"appliedGeneration\":\"7\",\"desiredGeneration\":\"7\",\"effectiveAccess\":\"DENY\",\"lastVerifiedAt\":\"2026-12-24T12:00:00Z\",\"reason\":null,\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"status\":\"REVOKED\",\"topologyRevision\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "revoked-needs-applied-generation", "keyword": "type", "set": {"appliedGeneration": null}}
+      ]
+    },
+    {
+      "name": "profile-page-scoped-items",
+      "schema": "ProfilesPage",
+      "wire": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"items\":[{\"appliedGeneration\":\"6\",\"desiredGeneration\":\"6\",\"effectiveAccess\":\"ALLOW\",\"lastVerifiedAt\":\"2026-12-24T11:00:00Z\",\"reason\":null,\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"status\":\"PUBLISHED\",\"topologyRevision\":\"9007199254740993\"}],\"nextCursor\":null,\"revision\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "no-secret-extra-page-field", "keyword": "additionalProperties", "set": {"secret": "fixture"}, "at": ["items", 0]},
+        {"name": "strict-page", "keyword": "additionalProperties", "set": {"total": 1}}
+      ]
+    },
+    {
+      "name": "real-desired-awg",
+      "schema": "ProfileIntent",
+      "wire": "{\"desiredAccess\":\"ALLOW\",\"desiredGeneration\":\"1\",\"entitlement\":{\"disableReasons\":[],\"enabled\":true,\"entitlementRevision\":\"8\",\"expiresAt\":null,\"quotaBytes\":null,\"quotaEpoch\":\"9\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"operationId\":\"ce000000-0000-4000-8000-000000000031\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"topologyRevision\":\"2\"}",
+      "reject": [
+        {"name": "intent-not-runtime-ack", "keyword": "additionalProperties", "set": {"appliedGeneration": "1"}},
+        {"name": "no-private-key-in-metadata", "keyword": "additionalProperties", "set": {"privateKey": "fixture"}},
+        {"name": "intent-needs-issued-operation", "keyword": "required", "remove": ["operationId"]},
+        {"name": "allow-cannot-override-manual-disable", "keyword": "const", "set": {"enabled": false, "disableReasons": ["MANUAL"]}, "at": ["entitlement"]},
+        {"name": "allow-cannot-override-remaining-restrictions", "keyword": "maxItems", "set": {"disableReasons": ["EXPIRED"]}, "at": ["entitlement"]},
+        {"name": "allow-cannot-override-finite-zero", "keyword": "not", "set": {"quotaBytes": "0", "disableReasons": ["QUOTA_EXHAUSTED"]}, "at": ["entitlement"]}
+      ]
+    },
+    {
+      "name": "real-revoke-tombstone",
+      "schema": "ProfileTombstone",
+      "wire": "{\"desiredGeneration\":\"7\",\"operationId\":\"ce000000-0000-4000-8000-000000000032\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"topologyRevision\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "tombstone-needs-fence", "keyword": "required", "remove": ["desiredGeneration"]},
+        {"name": "tombstone-no-old-credential", "keyword": "additionalProperties", "set": {"localCredentialId": "11"}},
+        {"name": "tombstone-needs-issued-operation", "keyword": "required", "remove": ["operationId"]}
+      ]
+    },
+    {
+      "name": "real-desired-with-business-items",
+      "schema": "RealDesired",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"assignment\":{\"activation\":null,\"assignmentId\":\"ce000000-0000-4000-8000-000000000030\",\"documentRevision\":\"18\",\"generation\":\"12\",\"nextHop\":null,\"position\":null,\"role\":\"REAL\"},\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"desiredRevision\":\"21\",\"nodeId\":\"ce000000-0000-4000-8000-000000000005\",\"profiles\":[{\"desiredAccess\":\"ALLOW\",\"desiredGeneration\":\"1\",\"entitlement\":{\"disableReasons\":[],\"enabled\":true,\"entitlementRevision\":\"8\",\"expiresAt\":null,\"quotaBytes\":null,\"quotaEpoch\":\"9\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"operationId\":\"ce000000-0000-4000-8000-000000000031\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"topologyRevision\":\"2\"}],\"protocolVersion\":\"1\",\"tombstones\":[{\"desiredGeneration\":\"7\",\"operationId\":\"ce000000-0000-4000-8000-000000000032\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"topologyRevision\":\"9007199254740993\"}]}",
+      "reject": [
+        {"name": "only-real-desired", "keyword": "const", "set": {"role": "EDGE", "activation": "ACTIVE", "nextHop": "ce000000-0000-4000-8000-000000000090"}, "at": ["assignment"]},
+        {"name": "unknown-outer-field", "keyword": "unevaluatedProperties", "set": {"bearer": "opaque-fixture"}},
+        {"name": "assignment-stays-closed", "keyword": "unevaluatedProperties", "set": {"secret": "opaque-fixture"}, "at": ["assignment"]},
+        {"name": "both-business-arrays-explicit", "keyword": "required", "remove": ["tombstones"]},
+        {"name": "real-envelope-rejects-policy-inconsistent-allow", "keyword": "const", "set": {"enabled": false, "disableReasons": ["MANUAL"]}, "at": ["profiles", 0, "entitlement"]}
+      ]
+    },
+    {
+      "name": "real-desired-empty-not-neutral",
+      "schema": "RealDesired",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"assignment\":{\"activation\":null,\"assignmentId\":\"ce000000-0000-4000-8000-000000000030\",\"documentRevision\":\"18\",\"generation\":\"12\",\"nextHop\":null,\"position\":null,\"role\":\"REAL\"},\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"desiredRevision\":\"21\",\"nodeId\":\"ce000000-0000-4000-8000-000000000005\",\"profiles\":[],\"protocolVersion\":\"1\",\"tombstones\":[]}",
+      "reject": [
+        {"name": "assigned-chain-required", "keyword": "type", "set": {"chainId": null}}
+      ]
+    },
+    {
+      "name": "real-profile-ack",
+      "schema": "ProfileAck",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"appliedGeneration\":\"12\",\"appliedProfileGeneration\":\"1\",\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"desiredGeneration\":\"12\",\"desiredProfileGeneration\":\"1\",\"desiredRevision\":\"21\",\"documentRevision\":\"18\",\"effectiveAccess\":\"ALLOW\",\"operationId\":\"ce000000-0000-4000-8000-000000000031\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"runtimeDigest\":\"fixture-local-runtime-digest\",\"scopeId\":\"ce000000-0000-4000-8000-000000000030\",\"status\":\"APPLIED\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"topologyRevision\":\"2\",\"verifiedAt\":\"2026-12-24T11:00:00Z\"}",
+      "reject": [
+        {"name": "no-descriptor-in-ce-base", "keyword": "unevaluatedProperties", "set": {"profileDescriptor": {}}},
+        {"name": "no-generic-alias-for-profile-generation", "keyword": "required", "remove": ["appliedProfileGeneration"]},
+        {"name": "issued-desired-revision-required", "keyword": "required", "remove": ["desiredRevision"]},
+        {"name": "profile-subscription-required", "keyword": "required", "remove": ["subscriptionId"]},
+        {"name": "not-a-transport-receipt", "keyword": "const", "set": {"status": "RECEIVED"}}
+      ]
+    },
+    {
+      "name": "real-tombstone-ack",
+      "schema": "ProfileAck",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"appliedGeneration\":\"12\",\"appliedProfileGeneration\":\"7\",\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"desiredGeneration\":\"12\",\"desiredProfileGeneration\":\"7\",\"desiredRevision\":\"21\",\"documentRevision\":\"18\",\"effectiveAccess\":\"DENY\",\"operationId\":\"ce000000-0000-4000-8000-000000000032\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"runtimeDigest\":\"fixture-local-runtime-digest\",\"scopeId\":\"ce000000-0000-4000-8000-000000000030\",\"status\":\"APPLIED\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"topologyRevision\":\"9007199254740993\",\"verifiedAt\":\"2026-12-24T11:00:00Z\"}",
+      "reject": [
+        {"name": "no-untyped-access-result", "keyword": "enum", "set": {"effectiveAccess": "UNKNOWN"}}
+      ]
+    },
+    {
+      "name": "profile-not-observed",
+      "schema": "Profile",
+      "wire": "{\"appliedGeneration\":null,\"desiredGeneration\":\"7\",\"effectiveAccess\":null,\"lastVerifiedAt\":null,\"reason\":\"AWAITING_APPLY\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"status\":\"PENDING\",\"topologyRevision\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "not-observed-has-no-verified-time", "keyword": "type", "set": {"lastVerifiedAt": "2026-12-24T11:00:00Z"}}
+      ]
+    },
+    {
+      "name": "profile-stale-keeps-last-verified-time",
+      "schema": "Profile",
+      "wire": "{\"appliedGeneration\":\"6\",\"desiredGeneration\":\"7\",\"effectiveAccess\":null,\"lastVerifiedAt\":\"2026-12-24T11:00:00Z\",\"reason\":\"STALE_EVIDENCE\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000003\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"},\"status\":\"REVOKING\",\"topologyRevision\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "stale-needs-last-verified-time", "keyword": "type", "set": {"lastVerifiedAt": null}},
+        {"name": "stale-is-not-confirmed-access", "keyword": "type", "set": {"effectiveAccess": "ALLOW"}}
+      ]
+    }
+  ]
+}

@@ -2046,110 +2046,13 @@ update_x-ui_print_footer() {
 └───────────────────────────────────────────────────────┘"
 }
 
-# ensure_amneziawg_current upgrades the AmneziaWG packages and says so when the
-# kernel module and the userspace tools disagree about their generation.
-#
-# The two halves come from one PPA but not always from one upstream commit: in
-# August 2026 the tools shipped 3.1 while the module was still 3.0. The panel
-# asks the tools what generation the host supports, wrote the 3.0 parameters
-# they advertise, and the module refused them — «awg setconf: Unable to modify
-# interface: Invalid argument», with the tunnel down and nothing in the log
-# naming the cause. Keeping both current is the only state that is coherent,
-# and when they still differ the operator needs to be told in words.
-#
-# Nothing here is fatal. A server whose PPA is unreachable keeps the AmneziaWG
-# it already has.
-ensure_amneziawg_current() {
-    command -v awg &>/dev/null || return 0
-    case "${release}" in
-        ubuntu | debian | armbian) ;;
-        *) return 0 ;;
-    esac
-
-    local pkgs=() p
-    for p in amneziawg amneziawg-dkms amneziawg-tools; do
-        dpkg -s "$p" &>/dev/null && pkgs+=("$p")
-    done
-    [[ ${#pkgs[@]} -gt 0 ]] || return 0
-
-    echo -e "${green}Checking AmneziaWG for updates...${plain}"
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -q &>/dev/null || true
-    # All of them in one transaction: upgrading the tools without the module is
-    # exactly the split this function exists to prevent.
-    apt-get install -y -q --only-upgrade "${pkgs[@]}" &>/dev/null || true
-
-    reload_amneziawg_module
-    warn_amneziawg_version_split
-}
-
-# reload_amneziawg_module swaps in a freshly built module without a reboot.
-#
-# A DKMS build lands on disk, but the running kernel goes on using the module it
-# already loaded — so an upgrade appears to do nothing until the machine is
-# restarted. Reloading is only safe while nothing is using it; when a tunnel is
-# up we say what is needed instead of tearing it down underneath the operator.
-reload_amneziawg_module() {
-    local users
-    users=$(lsmod 2>/dev/null | awk '$1 == "amneziawg" {print $3}')
-    [[ -n "$users" ]] || { modprobe amneziawg &>/dev/null || true; return 0; }
-
-    if [[ "$users" == "0" ]]; then
-        modprobe -r amneziawg &>/dev/null && modprobe amneziawg &>/dev/null || true
-        return 0
+# No AWG-specific package upgrade during a panel update: leave operator APT
+# configuration and the running module alone, including DKMS rollback builds.
+# An AWG upgrade needs its own pinned candidate and compatibility check.
+report_preserved_amneziawg() {
+    if command -v awg &>/dev/null || command -v awg-quick &>/dev/null; then
+        echo -e "${yellow}Leaving existing AmneziaWG unchanged; verify/upgrade it separately.${plain}"
     fi
-    echo -e "${yellow}The AmneziaWG module is in use, so the running kernel keeps the old one.${plain}"
-    echo -e "${yellow}It is picked up on the next reboot, or after: awg-quick down awg0 && modprobe -r amneziawg && modprobe amneziawg${plain}"
-}
-
-# warn_amneziawg_version_split reports a module and tools that are not the same
-# generation, which the panel cannot tell from the outside.
-warn_amneziawg_version_split() {
-    local mod tools mod_gen tools_gen
-    mod=$(cat /sys/module/amneziawg/version 2>/dev/null ||
-        modinfo -F version amneziawg 2>/dev/null)
-    tools=$(awg --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)
-    [[ -n "$mod" && -n "$tools" ]] || return 0
-
-    # Compare major.minor only: the trailing build date moves on its own.
-    mod_gen=$(echo "$mod" | cut -d. -f1,2)
-    tools_gen=$(echo "$tools" | cut -d. -f1,2)
-    [[ "$mod_gen" == "$tools_gen" ]] && return 0
-
-    echo -e "${yellow}AmneziaWG halves are out of step: kernel module ${mod}, tools ${tools}.${plain}"
-    echo -e "${yellow}The panel offers whatever the older half supports, so the tunnel keeps working —${plain}"
-    echo -e "${yellow}but the newer features stay off until both are on the same generation.${plain}"
-}
-
-# prune_stale_amneziawg_dkms drops every amneziawg build in the DKMS tree except
-# the newest one.
-#
-# Upgrading the package normally removes its own predecessor, but a version left
-# behind by an interrupted upgrade — or a module someone built by hand before
-# the panel was installed — stays in the tree, gets rebuilt for every new kernel
-# from then on, and leaves two amneziawg.ko for depmod to choose between. The
-# symptom is a tunnel that works until a kernel update and then loads the wrong
-# module.
-prune_stale_amneziawg_dkms() {
-    command -v dkms &>/dev/null || return 0
-
-    local versions count newest
-    # dkms 2.x prints "amneziawg, 1.0.0, <kernel>, ..."; 3.x prints
-    # "amneziawg/1.0.0, <kernel>, ...". Both reduce to the version alone.
-    versions=$(dkms status amneziawg 2>/dev/null |
-        sed -E 's#^amneziawg[/,][[:space:]]*([^,]+),.*#\1#' | sort -Vu)
-    count=$(echo "$versions" | grep -c '[^[:space:]]')
-    [[ "$count" -gt 1 ]] || return 0
-
-    newest=$(echo "$versions" | tail -n1)
-    echo -e "${yellow}Several amneziawg versions found in the DKMS tree, keeping ${newest}:${plain}"
-    while read -r v; do
-        [[ -n "$v" && "$v" != "$newest" ]] || continue
-        echo -e "${yellow}  removing amneziawg/${v}${plain}"
-        dkms remove "amneziawg/${v}" --all &>/dev/null ||
-            dkms remove -m amneziawg -v "${v}" --all &>/dev/null || true
-    done <<<"$versions"
-    depmod -a &>/dev/null || true
 }
 
 ensure_wireguard_native() {
@@ -2255,8 +2158,7 @@ fi
 install_base
 if [[ "${XUI_PROXY_MODE:-}" != "1" ]]; then
     ensure_wireguard_native
-    ensure_amneziawg_current
-    prune_stale_amneziawg_dkms
+    report_preserved_amneziawg
 fi
 # Hops too: port 80 belongs to nginx on every box (acme_front_setup) — but on a
 # hop only where nothing else holds it, and without the package starting it.

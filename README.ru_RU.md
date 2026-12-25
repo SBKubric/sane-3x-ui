@@ -582,6 +582,7 @@ x-ui setting -monEnable true
 ## Требования к серверу
 
 - **ОС:** Ubuntu 22.04+ / Debian 11+
+  - Автоматическая установка пакетов AmneziaWG на Debian предусмотрена только для Debian 12 и 13. На Debian 11 используйте отдельно установленный рабочий AmneziaWG или задайте `XUI_SKIP_AMNEZIAWG=1` для панели/WireGuard без AmneziaWG. См. [инструкцию по установке](docs/runbooks/installer-amneziawg.md).
 - **Ядро Linux:** 5.6+ (для встроенного WireGuard), или установленный DKMS-модуль AmneziaWG
 - **RAM:** от 1024 МБ
 - **Архитектура:** amd64 / arm64 (multi-user MTProto доступен только на них; на остальных арках MTProto работает в одно-секретном режиме)

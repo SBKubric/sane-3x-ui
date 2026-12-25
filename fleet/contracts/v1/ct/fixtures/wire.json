@@ -1,0 +1,421 @@
+{
+  "contractVersion": "1.0.0",
+  "protocolVersion": "1",
+  "cases": [
+    {
+      "name": "new-chain-desired",
+      "schema": "topology/NewDesired",
+      "wire": "{\"activeEdgeNodeId\":\"c7000000-0000-4000-8000-000000000014\",\"bridgeNodeIds\":[\"c7000000-0000-4000-8000-000000000012\",\"c7000000-0000-4000-8000-000000000013\"],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[\"c7000000-0000-4000-8000-000000000015\"]}"
+    },
+    {
+      "name": "new-chain-no-bridge",
+      "schema": "topology/NewDesired",
+      "wire": "{\"activeEdgeNodeId\":\"c7000000-0000-4000-8000-000000000014\",\"bridgeNodeIds\":[],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[\"c7000000-0000-4000-8000-000000000015\"]}",
+      "reject": "minItems",
+      "path": [
+        "bridgeNodeIds"
+      ]
+    },
+    {
+      "name": "no-client-arbitrary-graph",
+      "schema": "topology/NewDesired",
+      "wire": "{\"activeEdgeNodeId\":\"c7000000-0000-4000-8000-000000000014\",\"bridgeNodeIds\":[\"c7000000-0000-4000-8000-000000000012\",\"c7000000-0000-4000-8000-000000000013\"],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"nextHop\":\"c7000000-0000-4000-8000-000000000002\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[\"c7000000-0000-4000-8000-000000000015\"]}",
+      "reject": "additionalProperties",
+      "path": []
+    },
+    {
+      "name": "no-client-legacy-override",
+      "schema": "topology/NewDesired",
+      "wire": "{\"activeEdgeNodeId\":null,\"bridgeNodeIds\":[],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[],\"topologyMode\":\"LEGACY_ADOPTED\"}",
+      "reject": "additionalProperties",
+      "path": []
+    },
+    {
+      "name": "desired-update-cas",
+      "schema": "topology/DesiredUpdate",
+      "wire": "{\"desired\":{\"activeEdgeNodeId\":\"c7000000-0000-4000-8000-000000000014\",\"bridgeNodeIds\":[\"c7000000-0000-4000-8000-000000000012\",\"c7000000-0000-4000-8000-000000000013\"],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[\"c7000000-0000-4000-8000-000000000015\"]},\"expectedRevision\":\"9007199254740993\"}"
+    },
+    {
+      "name": "draft-chain",
+      "schema": "topology/Chain",
+      "wire": "{\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desired\":{\"activeEdgeNodeId\":\"c7000000-0000-4000-8000-000000000014\",\"bridgeNodeIds\":[\"c7000000-0000-4000-8000-000000000012\",\"c7000000-0000-4000-8000-000000000013\"],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[\"c7000000-0000-4000-8000-000000000015\"]},\"desiredRevision\":\"9007199254740993\",\"effectiveRevision\":null,\"publishedRevision\":null,\"status\":\"DRAFT\",\"topologyMode\":\"MANAGED\"}"
+    },
+    {
+      "name": "legacy-no-edge-or-inner-preserved",
+      "schema": "topology/Chain",
+      "wire": "{\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desired\":{\"activeEdgeNodeId\":null,\"bridgeNodeIds\":[],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[]},\"desiredRevision\":\"9007199254740993\",\"effectiveRevision\":\"9007199254740993\",\"publishedRevision\":null,\"status\":\"READY\",\"topologyMode\":\"LEGACY_ADOPTED\"}"
+    },
+    {
+      "name": "cannot-publish-only-desired",
+      "schema": "topology/Chain",
+      "wire": "{\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desired\":{\"activeEdgeNodeId\":\"c7000000-0000-4000-8000-000000000014\",\"bridgeNodeIds\":[\"c7000000-0000-4000-8000-000000000012\",\"c7000000-0000-4000-8000-000000000013\"],\"capacity\":{\"downBps\":\"200000000\",\"upBps\":\"100000000\"},\"expectedRegion\":\"FI\",\"name\":\"Финляндия FI\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"],\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"standbyEdgeNodeIds\":[\"c7000000-0000-4000-8000-000000000015\"]},\"desiredRevision\":\"9007199254740993\",\"effectiveRevision\":null,\"publishedRevision\":\"9007199254740993\",\"status\":\"PUBLISHED\",\"topologyMode\":\"MANAGED\"}",
+      "reject": "type",
+      "path": [
+        "effectiveRevision"
+      ]
+    },
+    {
+      "name": "revision-bound-graph-validation",
+      "schema": "topology/ValidationResult",
+      "wire": "{\"blockers\":[{\"code\":\"INVALID_GRAPH\",\"message\":\"Bridge belongs to a different chain.\",\"path\":\"/bridgeNodeIds/0\"}],\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desiredRevision\":\"9007199254740993\",\"warnings\":[]}"
+    },
+    {
+      "name": "source-edge-assignment",
+      "schema": "topology/Assignment",
+      "wire": "{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000021\",\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"generation\":\"8\",\"localHopId\":\"7\",\"nextHop\":\"c7000000-0000-4000-8000-000000000012\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"position\":null,\"role\":\"EDGE\",\"status\":\"ACTIVE\"}"
+    },
+    {
+      "name": "other-chain-same-local-id",
+      "schema": "topology/Assignment",
+      "wire": "{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000022\",\"chainId\":\"c7000000-0000-4000-8000-000000000002\",\"generation\":\"8\",\"localHopId\":\"7\",\"nextHop\":\"c7000000-0000-4000-8000-000000000032\",\"nodeId\":\"c7000000-0000-4000-8000-000000000034\",\"position\":null,\"role\":\"EDGE\",\"status\":\"ACTIVE\"}"
+    },
+    {
+      "name": "no-assignment-credential",
+      "schema": "topology/Assignment",
+      "wire": "{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000021\",\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"credential\":\"forbidden\",\"generation\":\"8\",\"localHopId\":\"7\",\"nextHop\":\"c7000000-0000-4000-8000-000000000012\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"position\":null,\"role\":\"EDGE\",\"status\":\"ACTIVE\"}",
+      "reject": "unevaluatedProperties",
+      "path": []
+    },
+    {
+      "name": "invite-metadata",
+      "schema": "agent/InviteRequest",
+      "wire": "{\"expectedHost\":\"edge.example.invalid\",\"label\":\"fixture node\"}"
+    },
+    {
+      "name": "one-time-invite-receipt",
+      "schema": "agent/InviteReceipt",
+      "wire": "{\"expiresAt\":\"2026-12-24T00:00:00Z\",\"inviteToken\":\"fixture-only-not-a-credential\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\"}"
+    },
+    {
+      "name": "enroll-with-offer",
+      "schema": "agent/EnrollRequest",
+      "wire": "{\"csr\":\"fixture CSR placeholder\",\"inviteToken\":\"fixture-only-not-a-credential\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"offer\":{\"capabilities\":[\"ROLE_EDGE\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"FUTURE_FIXTURE\"],\"protocolVersions\":[\"1\",\"3\"],\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]}}"
+    },
+    {
+      "name": "neutral-flat-capability-offer",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[\"1\",\"9007199254740993\"],\"protocols\":[]}"
+    },
+    {
+      "name": "capability-offer-rejects-zero-even-with-supported-version",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[\"1\",\"0\"],\"protocols\":[]}",
+      "reject": "not",
+      "path": ["protocolVersions", 1]
+    },
+    {
+      "name": "capability-offer-rejects-empty-versions",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[],\"protocols\":[]}",
+      "reject": "minItems",
+      "path": ["protocolVersions"]
+    },
+    {
+      "name": "capability-offer-rejects-duplicate-versions",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[\"1\",\"1\"],\"protocols\":[]}",
+      "reject": "uniqueItems",
+      "path": ["protocolVersions"]
+    },
+    {
+      "name": "capability-offer-rejects-numeric-version",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[1],\"protocols\":[]}",
+      "reject": "type",
+      "path": ["protocolVersions", 0]
+    },
+    {
+      "name": "capability-offer-rejects-ch-alternate-shape",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":{\"protocols\":[\"VLESS\"]},\"supportedProtocolVersions\":[\"1\"]}",
+      "reject": "additionalProperties",
+      "path": []
+    },
+    {
+      "name": "capability-offer-rejects-alternate-version-alias-in-canonical-envelope",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[\"1\"],\"protocols\":[],\"supportedProtocolVersions\":[\"1\"]}",
+      "reject": "additionalProperties",
+      "path": []
+    },
+    {
+      "name": "capability-offer-rejects-nested-capabilities",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":{\"protocols\":[\"VLESS\"]},\"protocolVersions\":[\"1\"],\"protocols\":[\"VLESS\"]}",
+      "reject": "type",
+      "path": ["capabilities"]
+    },
+    {
+      "name": "capability-offer-rejects-duplicate-tokens",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[\"ROLE_EDGE\",\"ROLE_EDGE\"],\"protocolVersions\":[\"1\"],\"protocols\":[]}",
+      "reject": "uniqueItems",
+      "path": ["capabilities"]
+    },
+    {
+      "name": "capability-offer-rejects-duplicate-protocols",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[\"1\"],\"protocols\":[\"WG\",\"WG\"]}",
+      "reject": "uniqueItems",
+      "path": ["protocols"]
+    },
+    {
+      "name": "capability-offer-rejects-unknown-traffic-protocol",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[],\"protocolVersions\":[\"1\"],\"protocols\":[\"OTHER\"]}",
+      "reject": "enum",
+      "path": ["protocols", 0]
+    },
+    {
+      "name": "pending-invite-derived",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":null,\"negotiated\":null,\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":null}"
+    },
+    {
+      "name": "pending-approval-redacted",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":null,\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"PENDING_APPROVAL\"}"
+    },
+    {
+      "name": "approved-still-unassigned",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_EDGE\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"UNASSIGNED\"}"
+    },
+    {
+      "name": "descriptor-capability-can-still-be-offered",
+      "schema": "agent/CapabilityOffer",
+      "wire": "{\"capabilities\":[\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersions\":[\"1\"],\"protocols\":[]}"
+    },
+    {
+      "name": "assigning-node-retains-base-selection",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"ASSIGNING\"}"
+    },
+    {
+      "name": "assigned-real-node-can-project-selected-descriptor-capability",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"ASSIGNED\"}"
+    },
+    {
+      "name": "node-null-status-cannot-project-selected-descriptor-capability",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":null,\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":null}",
+      "reject": "not",
+      "path": ["negotiated", "capabilities"]
+    },
+    {
+      "name": "node-pending-approval-cannot-project-selected-descriptor-capability",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"PENDING_APPROVAL\"}",
+      "reject": "not",
+      "path": ["negotiated", "capabilities"]
+    },
+    {
+      "name": "node-unassigned-cannot-project-selected-descriptor-capability",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"UNASSIGNED\"}",
+      "reject": "not",
+      "path": ["negotiated", "capabilities"]
+    },
+    {
+      "name": "node-assigning-cannot-project-selected-descriptor-capability",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"ASSIGNING\"}",
+      "reject": "not",
+      "path": ["negotiated", "capabilities"]
+    },
+    {
+      "name": "node-rejected-cannot-project-selected-descriptor-capability",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"REJECTED\"}",
+      "reject": "not",
+      "path": ["negotiated", "capabilities"]
+    },
+    {
+      "name": "node-quarantined-cannot-project-selected-descriptor-capability",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"negotiated\":{\"capabilities\":[\"ROLE_REAL\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\",\"PROFILE_DESCRIPTOR_V1\"],\"protocolVersion\":\"1\",\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"QUARANTINED\"}",
+      "reject": "not",
+      "path": ["negotiated", "capabilities"]
+    },
+    {
+      "name": "no-token-after-first-issuance",
+      "schema": "agent/Node",
+      "wire": "{\"fingerprint\":\"fixture-fingerprint\",\"inviteToken\":\"fixture-only-not-a-credential\",\"negotiated\":null,\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"revision\":\"1\",\"status\":\"PENDING_APPROVAL\"}",
+      "reject": "additionalProperties",
+      "path": []
+    },
+    {
+      "name": "role-neutral-no-assignment",
+      "schema": "agent/NeutralDesired",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"chainId\":null,\"desiredRevision\":\"0\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"profiles\":[],\"protocolVersion\":\"1\",\"tombstones\":[]}"
+    },
+    {
+      "name": "neutral-cannot-bind-topology",
+      "schema": "agent/NeutralDesired",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"assignment\":{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000021\",\"documentRevision\":\"9007199254740993\",\"generation\":\"8\",\"nextHop\":\"c7000000-0000-4000-8000-000000000012\",\"position\":null,\"role\":\"EDGE\"},\"chainId\":null,\"desiredRevision\":\"0\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"profiles\":[],\"protocolVersion\":\"1\",\"tombstones\":[]}",
+      "reject": "additionalProperties",
+      "path": []
+    },
+    {
+      "name": "agent-a-scoped",
+      "schema": "agent/TopologyDesired",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"assignment\":{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000021\",\"documentRevision\":\"9007199254740993\",\"generation\":\"8\",\"nextHop\":\"c7000000-0000-4000-8000-000000000012\",\"position\":null,\"role\":\"EDGE\"},\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desiredRevision\":\"9007199254740993\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"profiles\":[],\"protocolVersion\":\"1\",\"tombstones\":[]}"
+    },
+    {
+      "name": "agent-b-scoped-same-numeric-revisions",
+      "schema": "agent/TopologyDesired",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000042\",\"assignment\":{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000022\",\"documentRevision\":\"9007199254740993\",\"generation\":\"8\",\"nextHop\":\"c7000000-0000-4000-8000-000000000032\",\"position\":null,\"role\":\"EDGE\"},\"chainId\":\"c7000000-0000-4000-8000-000000000002\",\"desiredRevision\":\"9007199254740993\",\"nodeId\":\"c7000000-0000-4000-8000-000000000034\",\"profiles\":[],\"protocolVersion\":\"1\",\"tombstones\":[]}"
+    },
+    {
+      "name": "semver-not-agent-major",
+      "schema": "agent/TopologyDesired",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"assignment\":{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000021\",\"documentRevision\":\"9007199254740993\",\"generation\":\"8\",\"nextHop\":\"c7000000-0000-4000-8000-000000000012\",\"position\":null,\"role\":\"EDGE\"},\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desiredRevision\":\"9007199254740993\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"profiles\":[],\"protocolVersion\":\"1.0.0\",\"tombstones\":[]}",
+      "reject": "const",
+      "path": [
+        "protocolVersion"
+      ]
+    },
+    {
+      "name": "edge-has-no-profiles",
+      "schema": "agent/TopologyDesired",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"assignment\":{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000021\",\"documentRevision\":\"9007199254740993\",\"generation\":\"8\",\"nextHop\":\"c7000000-0000-4000-8000-000000000012\",\"position\":null,\"role\":\"EDGE\"},\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desiredRevision\":\"9007199254740993\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"profiles\":[{}],\"protocolVersion\":\"1\",\"tombstones\":[]}",
+      "reject": "const",
+      "path": [
+        "profiles"
+      ]
+    },
+    {
+      "name": "edge-cannot-see-beyond-next-hop",
+      "schema": "agent/TopologyDesired",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"assignment\":{\"activation\":\"ACTIVE\",\"assignmentId\":\"c7000000-0000-4000-8000-000000000021\",\"documentRevision\":\"9007199254740993\",\"generation\":\"8\",\"nextHop\":\"c7000000-0000-4000-8000-000000000012\",\"position\":null,\"realNodeId\":\"c7000000-0000-4000-8000-000000000011\",\"role\":\"EDGE\"},\"chainId\":\"c7000000-0000-4000-8000-000000000001\",\"desiredRevision\":\"9007199254740993\",\"nodeId\":\"c7000000-0000-4000-8000-000000000014\",\"profiles\":[],\"protocolVersion\":\"1\",\"tombstones\":[]}",
+      "reject": "unevaluatedProperties",
+      "path": [
+        "assignment"
+      ]
+    },
+    {
+      "name": "local-applied-not-publish",
+      "schema": "agent/TopologyAck",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"appliedGeneration\":\"8\",\"desiredGeneration\":\"8\",\"documentRevision\":\"9007199254740993\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"runtimeDigest\":\"fixture-digest-a\",\"scopeId\":\"c7000000-0000-4000-8000-000000000021\",\"status\":\"APPLIED\",\"topologyRevision\":\"9007199254740993\",\"verifiedAt\":\"2026-12-24T00:00:00Z\"}"
+    },
+    {
+      "name": "transport-cannot-ack",
+      "schema": "agent/TopologyAck",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"appliedGeneration\":\"8\",\"desiredGeneration\":\"8\",\"documentRevision\":\"9007199254740993\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"runtimeDigest\":\"fixture-digest-a\",\"scopeId\":\"c7000000-0000-4000-8000-000000000021\",\"status\":\"RECEIVED\",\"topologyRevision\":\"9007199254740993\",\"verifiedAt\":\"2026-12-24T00:00:00Z\"}",
+      "reject": "const",
+      "path": [
+        "status"
+      ]
+    },
+    {
+      "name": "ack-must-bind-incarnation",
+      "schema": "agent/TopologyAck",
+      "wire": "{\"appliedGeneration\":\"8\",\"desiredGeneration\":\"8\",\"documentRevision\":\"9007199254740993\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"runtimeDigest\":\"fixture-digest-a\",\"scopeId\":\"c7000000-0000-4000-8000-000000000021\",\"status\":\"APPLIED\",\"topologyRevision\":\"9007199254740993\",\"verifiedAt\":\"2026-12-24T00:00:00Z\"}",
+      "reject": "required",
+      "path": []
+    },
+    {
+      "name": "ack-retains-decimal-precision",
+      "schema": "agent/TopologyAck",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"appliedGeneration\":\"8\",\"desiredGeneration\":\"8\",\"documentRevision\":9007199254740993,\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"runtimeDigest\":\"fixture-digest-a\",\"scopeId\":\"c7000000-0000-4000-8000-000000000021\",\"status\":\"APPLIED\",\"topologyRevision\":\"9007199254740993\",\"verifiedAt\":\"2026-12-24T00:00:00Z\"}",
+      "reject": "type",
+      "path": [
+        "documentRevision"
+      ]
+    },
+    {
+      "name": "ack-real-profile-extension-not-ct",
+      "schema": "agent/TopologyAck",
+      "wire": "{\"agentIncarnation\":\"c7000000-0000-4000-8000-000000000041\",\"appliedGeneration\":\"8\",\"desiredGeneration\":\"8\",\"documentRevision\":\"9007199254740993\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"profileDescriptor\":{},\"runtimeDigest\":\"fixture-digest-a\",\"scopeId\":\"c7000000-0000-4000-8000-000000000021\",\"status\":\"APPLIED\",\"topologyRevision\":\"9007199254740993\",\"verifiedAt\":\"2026-12-24T00:00:00Z\"}",
+      "reject": "unevaluatedProperties",
+      "path": []
+    },
+    {
+      "name": "move-edge-to-standby",
+      "schema": "operation/MoveRequest",
+      "wire": "{\"expectedSourceRevision\":\"9007199254740993\",\"expectedTargetRevision\":\"9007199254740993\",\"sourceReplacementNodeId\":\"c7000000-0000-4000-8000-000000000015\",\"targetActivation\":\"STANDBY\",\"targetChainId\":\"c7000000-0000-4000-8000-000000000002\",\"targetRole\":\"EDGE\"}"
+    },
+    {
+      "name": "move-must-guard-both-revisions",
+      "schema": "operation/MoveRequest",
+      "wire": "{\"expectedTargetRevision\":\"9007199254740993\",\"sourceReplacementNodeId\":\"c7000000-0000-4000-8000-000000000015\",\"targetActivation\":\"STANDBY\",\"targetChainId\":\"c7000000-0000-4000-8000-000000000002\",\"targetRole\":\"EDGE\"}",
+      "reject": "required",
+      "path": []
+    },
+    {
+      "name": "move-does-not-activate-target",
+      "schema": "operation/MoveRequest",
+      "wire": "{\"expectedSourceRevision\":\"9007199254740993\",\"expectedTargetRevision\":\"9007199254740993\",\"sourceReplacementNodeId\":\"c7000000-0000-4000-8000-000000000015\",\"targetActivation\":\"ACTIVE\",\"targetChainId\":\"c7000000-0000-4000-8000-000000000002\",\"targetRole\":\"EDGE\"}",
+      "reject": "const",
+      "path": [
+        "targetActivation"
+      ]
+    },
+    {
+      "name": "move-failed-after-fence",
+      "schema": "operation/MoveOperation",
+      "wire": "{\"canAbort\":false,\"canRollback\":false,\"desiredRevision\":\"9007199254740993\",\"kind\":\"EDGE_MOVE\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"phase\":\"SOURCE_FENCED\",\"retryable\":false,\"status\":\"QUARANTINED\",\"steps\":[{\"finishedAt\":\"2026-12-24T00:00:00Z\",\"id\":\"SOURCE_FENCED\",\"startedAt\":\"2026-12-24T00:00:00Z\",\"status\":\"SUCCEEDED\"},{\"errorCode\":\"UNAVAILABLE\",\"finishedAt\":\"2026-12-24T00:00:00Z\",\"id\":\"TARGET_APPLIED\",\"startedAt\":\"2026-12-24T00:00:00Z\",\"status\":\"FAILED\"}]}"
+    },
+    {
+      "name": "move-committed",
+      "schema": "operation/MoveOperation",
+      "wire": "{\"canAbort\":false,\"canRollback\":false,\"desiredRevision\":\"9007199254740993\",\"kind\":\"EDGE_MOVE\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"phase\":\"COMMITTED\",\"retryable\":false,\"status\":\"SUCCEEDED\",\"steps\":[]}"
+    },
+    {
+      "name": "rollback-is-new-operation",
+      "schema": "operation/MoveOperation",
+      "wire": "{\"canAbort\":false,\"canRollback\":false,\"desiredRevision\":\"9007199254740993\",\"kind\":\"EDGE_MOVE_ROLLBACK\",\"operationId\":\"c7000000-0000-4000-8000-000000000052\",\"phase\":\"PLAN\",\"retryable\":false,\"status\":\"PENDING\",\"steps\":[]}"
+    },
+    {
+      "name": "cannot-abort-quarantined-move",
+      "schema": "operation/MoveOperation",
+      "wire": "{\"canAbort\":true,\"canRollback\":false,\"desiredRevision\":\"9007199254740993\",\"kind\":\"EDGE_MOVE\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"phase\":\"SOURCE_FENCED\",\"retryable\":false,\"status\":\"QUARANTINED\",\"steps\":[{\"finishedAt\":\"2026-12-24T00:00:00Z\",\"id\":\"SOURCE_FENCED\",\"startedAt\":\"2026-12-24T00:00:00Z\",\"status\":\"SUCCEEDED\"},{\"errorCode\":\"UNAVAILABLE\",\"finishedAt\":\"2026-12-24T00:00:00Z\",\"id\":\"TARGET_APPLIED\",\"startedAt\":\"2026-12-24T00:00:00Z\",\"status\":\"FAILED\"}]}",
+      "reject": "const",
+      "path": [
+        "canAbort"
+      ]
+    },
+    {
+      "name": "no-unregistered-step-code",
+      "schema": "operation/MoveOperation",
+      "wire": "{\"canAbort\":false,\"canRollback\":false,\"desiredRevision\":\"9007199254740993\",\"kind\":\"EDGE_MOVE\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"phase\":\"SOURCE_FENCED\",\"retryable\":false,\"status\":\"QUARANTINED\",\"steps\":[{\"errorCode\":\"FENCE_FAILED\",\"finishedAt\":\"2026-12-24T00:00:00Z\",\"id\":\"TARGET_APPLIED\",\"startedAt\":\"2026-12-24T00:00:00Z\",\"status\":\"FAILED\"}]}",
+      "reject": "enum",
+      "path": [
+        "steps",
+        0,
+        "errorCode"
+      ]
+    },
+    {
+      "name": "active-edge-needs-replacement",
+      "schema": "common/Error",
+      "wire": "{\"code\":\"CONFLICT\",\"message\":\"Source requires a replacement.\",\"retryable\":false}",
+      "httpStatus": 409
+    },
+    {
+      "name": "stale-scoped-ack",
+      "schema": "common/Error",
+      "wire": "{\"code\":\"STALE_REVISION\",\"message\":\"Assignment fence no longer matches.\",\"retryable\":false}",
+      "httpStatus": 409
+    },
+    {
+      "name": "cross-chain-ack-denied",
+      "schema": "common/Error",
+      "wire": "{\"code\":\"SCOPE_DENIED\",\"message\":\"Scope denied.\",\"retryable\":false}",
+      "httpStatus": 403
+    },
+    {
+      "name": "unverified-stop",
+      "schema": "common/Error",
+      "wire": "{\"code\":\"UNTRUSTED_SNAPSHOT\",\"message\":\"Stop could not be verified.\",\"operationId\":\"c7000000-0000-4000-8000-000000000051\",\"retryable\":false}",
+      "httpStatus": 503
+    },
+    {
+      "name": "duplicate-target-chain-id",
+      "schema": "operation/MoveRequest",
+      "wire": "{\"targetChainId\":\"a\",\"targetChainId\":\"b\"}",
+      "reject": "json"
+    }
+  ]
+}
