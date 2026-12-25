@@ -1,0 +1,36 @@
+{
+  "source": "https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app",
+  "fixtureOnly": true,
+  "freshnessWindowSeconds": 300,
+  "testBotKeys": {
+    "A": "TC-TEST-ONLY-BOT-A-NOT-A-TOKEN",
+    "B": "TC-TEST-ONLY-BOT-B-NOT-A-TOKEN"
+  },
+  "requests": {
+    "subscriber": {"initData": "query_id=fixture-subscriber&auth_date=1798113600&user=%7B%22id%22%3A100001%2C%22first_name%22%3A%22Fixture+%D0%A2%D0%A1%22%7D&hash=c9185fa8447dd85e40c821e4e8fbcc496fb76c8b3a376b984029357917759de8"},
+    "unbound": {"initData": "query_id=fixture-unbound&auth_date=1798113600&user=%7B%22id%22%3A100002%2C%22first_name%22%3A%22Fixture+%D0%A2%D0%A1%22%7D&hash=2e94e38fd30b7243e579c56b05f2ead1ae28ab99743d6bfd2d2de12273c094f6"},
+    "bad-hash": {"initData": "query_id=fixture-subscriber&auth_date=1798113600&user=%7B%22id%22%3A100001%2C%22first_name%22%3A%22Fixture+%D0%A2%D0%A1%22%7D&hash=09185fa8447dd85e40c821e4e8fbcc496fb76c8b3a376b984029357917759de8"},
+    "no-user": {"initData": "query_id=fixture-no-user&auth_date=1798113600&hash=679969fc3622f7292a15d8b0f95996567b1f30486278138480cfe673a1892845"},
+    "hint-linked": {"initData": "query_id=fixture-hint-linked&auth_date=1798113600&user=%7B%22id%22%3A100001%2C%22first_name%22%3A%22Fixture+%D0%A2%D0%A1%22%7D&start_param=admin_d0000000-0000-4000-8000-000000000003&hash=e1a33ec12e5d5d02a62573fed08f1d23311852dbe05cd96c433a2116e70a9da0"},
+    "hint-unbound": {"initData": "query_id=fixture-hint-unbound&auth_date=1798113600&user=%7B%22id%22%3A100002%2C%22first_name%22%3A%22Fixture+%D0%A2%D0%A1%22%7D&start_param=admin_d0000000-0000-4000-8000-000000000003&hash=57dcd54eb164c710caa8a370a999a0237c8ee3ce0a44260ccb23c43cab51a2a5"},
+    "malformed": {}
+  },
+  "bindings": {
+    "bound": {"state": "BOUND", "telegramUserId": 100001, "accountId": "d0000000-0000-4000-8000-000000000001"},
+    "unbound": {"state": "UNBOUND", "telegramUserId": 100002},
+    "unavailable": {"state": "UNAVAILABLE"}
+  },
+  "cases": {
+    "verified-bound": {"request": "subscriber", "bot": "A", "now": "2026-12-24T12:00:15Z", "binding": "bound", "response": "subscriber", "sessionIssued": true},
+    "verified-unbound": {"request": "unbound", "bot": "A", "now": "2026-12-24T12:00:15Z", "binding": "unbound", "response": "gate", "sessionIssued": true},
+    "binding-unavailable": {"request": "unbound", "bot": "A", "now": "2026-12-24T12:00:15Z", "binding": "unavailable", "response": "unavailable", "sessionIssued": false},
+    "invalid-proof": {"request": "bad-hash", "bot": "A", "now": "2026-12-24T12:00:15Z", "response": "unauthenticated", "sessionIssued": false},
+    "expired-proof": {"request": "subscriber", "bot": "A", "now": "2026-12-24T12:10:00Z", "response": "unauthenticated", "sessionIssued": false},
+    "repeated-exchange": {"request": "subscriber", "bot": "A", "now": "2026-12-24T12:00:16Z", "afterAcceptedCase": "verified-bound", "response": "unauthenticated", "sessionIssued": false},
+    "wrong-bot": {"request": "subscriber", "bot": "B", "now": "2026-12-24T12:00:15Z", "response": "unauthenticated", "sessionIssued": false},
+    "missing-user": {"request": "no-user", "bot": "A", "now": "2026-12-24T12:00:15Z", "response": "unauthenticated", "sessionIssued": false},
+    "start-param-linked": {"request": "hint-linked", "bot": "A", "now": "2026-12-24T12:00:15Z", "binding": "bound", "response": "subscriber", "sessionIssued": true},
+    "start-param-unbound": {"request": "hint-unbound", "bot": "A", "now": "2026-12-24T12:00:15Z", "binding": "unbound", "response": "gate", "sessionIssued": true},
+    "malformed-exchange-body": {"request": "malformed", "bot": "A", "now": "2026-12-24T12:00:15Z", "response": "invalid", "sessionIssued": false}
+  }
+}
