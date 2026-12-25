@@ -1,0 +1,13 @@
+{
+  "contractVersion": "1.0.0",
+  "cases": {
+    "near-full": {"inputs": {"incomeMinor": "999600", "expenseMinor": "1000000"}, "expectedWire": "underfunded"},
+    "break-even": {"inputs": {"incomeMinor": "1000000", "expenseMinor": "1000000"}, "expectedWire": "covered"},
+    "surplus": {"inputs": {"incomeMinor": "1200000", "expenseMinor": "1000000"}, "expectedWire": "covered"},
+    "known-zero": {"inputs": {"incomeMinor": "0", "expenseMinor": "0"}, "expectedWire": "no-expenses"},
+    "no-income": {"inputs": {"incomeMinor": "0", "expenseMinor": "1000000"}, "expectedWire": "zero-percent"},
+    "missing-income": {"inputs": {"expenseMinor": "0"}, "expectedWire": "unpublished"},
+    "missing-expense": {"inputs": {"incomeMinor": "0"}, "expectedWire": "unpublished"},
+    "large-deficit": {"inputs": {"incomeMinor": "0", "expenseMinor": "9007199254740993"}, "expectedWire": "large-deficit"}
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/cf/feed.schema.json",
+  "title": "CF feed and cabinet boundary v1 (PREP)",
+  "not": {},
+  "$defs": {
+    "ProtectedDescriptor": {
+      "description": "Protected assigned-real to control-plane projection. Resolve configRef independently against current profile scope and accepted document, profile generation and revocation evidence; the reference never grants access.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "configRef"],
+      "properties": {
+        "scope": {"$ref": "../ce/entitlement.schema.json#/$defs/ProfileScope"},
+        "configRef": {"$ref": "../common.schema.json#/$defs/UUID"}
+      }
+    },
+    "DescriptorProfileAck": {
+      "description": "Assigned-real ACK selected by trusted PROFILE_DESCRIPTOR_V1 negotiation before decoding this variant. Same CT assignment and CE profile fences; a descriptor is permitted only with verified local ALLOW. Otherwise use the closed CE base.",
+      "type": "object",
+      "allOf": [{"$ref": "../ce/entitlement.schema.json#/$defs/ProfileAckFields"}],
+      "unevaluatedProperties": false,
+      "properties": {
+        "profileDescriptor": {"$ref": "#/$defs/ProtectedDescriptor"}
+      },
+      "if": {"required": ["profileDescriptor"]},
+      "then": {"properties": {"effectiveAccess": {"const": "ALLOW"}}}
+    },
+    "LogicalHeader": {
+      "description": "One logical record from the subscription owner, not literal legacy HTTP headers or an entitlement writer. CE usage is not summed per entry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quotaBytes", "usage"],
+      "properties": {
+        "quotaBytes": {"$ref": "../common.schema.json#/$defs/QuotaBytes"},
+        "usage": {"$ref": "../ce/accounting.schema.json#/$defs/UsageTotals"},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/ExpiresAt"},
+        "pendingDurationMs": {"$ref": "../ce/entitlement.schema.json#/$defs/PositiveDecimal"}
+      },
+      "oneOf": [{"required": ["expiresAt"]}, {"required": ["pendingDurationMs"]}]
+    },
+    "FeedEntry": {
+      "description": "Protected E08 entry. An available entry is tied to one published edge of its own chain. Unavailable or unknown entries carry no renderable references.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "availability", "reason"],
+      "properties": {
+        "scope": {"$ref": "../ce/entitlement.schema.json#/$defs/ProfileScope"},
+        "availability": {"enum": ["AVAILABLE", "UNAVAILABLE", "UNKNOWN"]},
+        "reason": {"enum": [null, "DOWN", "NOT_READY", "NOT_OBSERVED", "STALE_EVIDENCE"]},
+        "publishedRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "publicEntryRef": {
+          "$ref": "../common.schema.json#/$defs/UUID",
+          "description": "Non-authorizing renderer-side lookup key for a verified public edge entry; not a node ID, endpoint, URI or client-visible value."
+        },
+        "descriptor": {"$ref": "#/$defs/ProtectedDescriptor"}
+      },
+      "if": {"properties": {"availability": {"const": "AVAILABLE"}}},
+      "then": {
+        "required": ["publishedRevision", "publicEntryRef", "descriptor"],
+        "properties": {"reason": {"type": "null"}}
+      },
+      "else": {
+        "properties": {"publishedRevision": false, "publicEntryRef": false, "descriptor": false},
+        "if": {"properties": {"availability": {"const": "UNAVAILABLE"}}},
+        "then": {"properties": {"reason": {"enum": ["DOWN", "NOT_READY"]}}},
+        "else": {"properties": {"reason": {"enum": ["NOT_OBSERVED", "STALE_EVIDENCE"]}}}
+      }
+    },
+    "FeedSnapshot": {
+      "description": "Protected E08 read-model document, never a public feed body or Cabinet DTO. Verify the independent root owner and header, reject ambiguous roots, and resolve each usable entry against the exact current ACK and path evidence.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subscriptionId", "revision", "asOf", "validUntil", "header", "entries"],
+      "properties": {
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "revision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "asOf": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+        "validUntil": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+        "header": {"$ref": "#/$defs/LogicalHeader"},
+        "entries": {"type": "array", "items": {"$ref": "#/$defs/FeedEntry"}}
+      }
+    },
+    "CabinetDeliverySelector": {
+      "description": "Typed selection handed to E08 with separately resolved subscriber authority. Never proof, private route token, credentials, config, provider address or delivery ticket.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "subscriptionId"],
+      "properties": {
+        "kind": {"enum": ["SUBSCRIPTION", "VLESS_LINK", "TUNNEL_CONFIG"]},
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "profileId": {"$ref": "../common.schema.json#/$defs/ProfileId"}
+      },
+      "if": {"properties": {"kind": {"const": "SUBSCRIPTION"}}},
+      "then": {"properties": {"profileId": false}},
+      "else": {"required": ["profileId"]}
+    }
+  }
+}
