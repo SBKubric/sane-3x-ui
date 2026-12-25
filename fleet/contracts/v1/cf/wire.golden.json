@@ -1,0 +1,380 @@
+{
+  "contractVersion": "1.0.0",
+  "cases": [
+    {
+      "name": "protected-descriptor",
+      "schema": "ProtectedDescriptor",
+      "wire": "{\"configRef\":\"cf000000-0000-4000-8000-000000000023\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}",
+      "reject": [
+        {
+          "name": "missing-scope",
+          "remove": [
+            "scope"
+          ]
+        },
+        {
+          "name": "config-ref-is-not-bearer-text",
+          "set": {
+            "configRef": "fixture-not-a-ref"
+          }
+        },
+        {
+          "name": "no-credential",
+          "set": {
+            "privateKey": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-real-address",
+          "set": {
+            "realAddress": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-open-scope",
+          "at": [
+            "scope"
+          ],
+          "set": {
+            "localCredentialId": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-unmanaged-protocol",
+          "at": [
+            "scope"
+          ],
+          "set": {
+            "protocol": "MTProto"
+          }
+        }
+      ]
+    },
+    {
+      "name": "extended-allow-ack",
+      "schema": "DescriptorProfileAck",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"appliedGeneration\":\"12\",\"appliedProfileGeneration\":\"1\",\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"desiredGeneration\":\"12\",\"desiredProfileGeneration\":\"1\",\"desiredRevision\":\"21\",\"documentRevision\":\"18\",\"effectiveAccess\":\"ALLOW\",\"operationId\":\"ce000000-0000-4000-8000-000000000031\",\"profileDescriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000023\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"runtimeDigest\":\"fixture-local-runtime-digest\",\"scopeId\":\"ce000000-0000-4000-8000-000000000030\",\"status\":\"APPLIED\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"topologyRevision\":\"2\",\"verifiedAt\":\"2026-12-24T11:00:00Z\"}",
+      "reject": [
+        {
+          "name": "deny-must-carry-no-descriptor",
+          "set": {
+            "effectiveAccess": "DENY"
+          }
+        },
+        {
+          "name": "local-apply-required",
+          "set": {
+            "status": "RECEIVED"
+          }
+        },
+        {
+          "name": "descriptor-not-null",
+          "set": {
+            "profileDescriptor": null
+          }
+        },
+        {
+          "name": "no-descriptor-bag",
+          "set": {
+            "profileDescriptor": {}
+          }
+        },
+        {
+          "name": "no-finance-in-agent",
+          "set": {
+            "finance": {}
+          }
+        },
+        {
+          "name": "no-negotiation-by-assertion",
+          "set": {
+            "selectedCapability": "fixture-forbidden"
+          }
+        }
+      ]
+    },
+    {
+      "name": "all-available",
+      "schema": "FeedSnapshot",
+      "wire": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"entries\":[{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000021\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000031\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000022\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000023\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000034\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000024\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}],\"header\":{\"expiresAt\":null,\"quotaBytes\":null,\"usage\":{\"downBytes\":\"17\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"reason\":null,\"upBytes\":\"0\"}},\"revision\":\"9007199254740993\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"validUntil\":\"2026-12-24T12:00:00Z\"}",
+      "reject": [
+        {
+          "name": "one-header-object-not-array",
+          "set": {
+            "header": [
+              {
+                "quotaBytes": null,
+                "expiresAt": null,
+                "usage": {
+                  "upBytes": "0",
+                  "downBytes": "17",
+                  "observedAt": "2026-12-24T11:00:00Z",
+                  "reason": null
+                }
+              },
+              {
+                "quotaBytes": null,
+                "expiresAt": null,
+                "usage": {
+                  "upBytes": "0",
+                  "downBytes": "17",
+                  "observedAt": "2026-12-24T11:00:00Z",
+                  "reason": null
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "no-finance-in-header",
+          "at": [
+            "header"
+          ],
+          "set": {
+            "finance": {}
+          }
+        },
+        {
+          "name": "no-bearer-in-feed-model",
+          "set": {
+            "subId": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-raw-bundle",
+          "at": [
+            "entries",
+            0,
+            "descriptor"
+          ],
+          "set": {
+            "config": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-hidden-direct-fallback",
+          "at": [
+            "entries",
+            0
+          ],
+          "set": {
+            "directFallback": true
+          }
+        },
+        {
+          "name": "edge-reference-not-address",
+          "at": [
+            "entries",
+            0
+          ],
+          "set": {
+            "publicEntryRef": "fixture-not-a-ref"
+          }
+        },
+        {
+          "name": "explicit-availability",
+          "at": [
+            "entries",
+            0
+          ],
+          "remove": [
+            "availability"
+          ]
+        },
+        {
+          "name": "available-requires-acknowledged-descriptor",
+          "at": [
+            "entries",
+            0
+          ],
+          "remove": [
+            "descriptor"
+          ]
+        },
+        {
+          "name": "available-requires-publication-revision",
+          "at": [
+            "entries",
+            0
+          ],
+          "remove": [
+            "publishedRevision"
+          ]
+        },
+        {
+          "name": "available-reason-is-null",
+          "at": [
+            "entries",
+            0
+          ],
+          "set": {
+            "reason": "DOWN"
+          }
+        },
+        {
+          "name": "feed-revision-is-string",
+          "set": {
+            "revision": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "one-entry-down",
+      "schema": "FeedSnapshot",
+      "wire": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"entries\":[{\"availability\":\"UNAVAILABLE\",\"reason\":\"DOWN\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000022\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"protocol\":\"VLESS\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000023\",\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000034\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"protocol\":\"AWG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},{\"availability\":\"AVAILABLE\",\"descriptor\":{\"configRef\":\"cf000000-0000-4000-8000-000000000024\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}},\"publicEntryRef\":\"cf000000-0000-4000-8000-000000000032\",\"publishedRevision\":\"2\",\"reason\":null,\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000004\",\"profileId\":\"cf000000-0000-4000-8000-000000000010\",\"protocol\":\"WG\",\"role\":\"ROUTE\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}],\"header\":{\"expiresAt\":null,\"quotaBytes\":null,\"usage\":{\"downBytes\":\"17\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"reason\":null,\"upBytes\":\"0\"}},\"revision\":\"9007199254740994\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"validUntil\":\"2026-12-24T12:00:00Z\"}",
+      "reject": [
+        {
+          "name": "down-with-descriptor",
+          "at": [
+            "entries",
+            0
+          ],
+          "set": {
+            "descriptor": {
+              "scope": {
+                "chainId": "ce000000-0000-4000-8000-000000000004",
+                "profileId": "ce000000-0000-4000-8000-000000000008",
+                "protocol": "AWG",
+                "role": "ROUTE",
+                "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+              },
+              "configRef": "cf000000-0000-4000-8000-000000000023"
+            }
+          }
+        },
+        {
+          "name": "down-with-edge-ref",
+          "at": [
+            "entries",
+            0
+          ],
+          "set": {
+            "publicEntryRef": "cf000000-0000-4000-8000-000000000031"
+          }
+        },
+        {
+          "name": "down-not-unknown",
+          "at": [
+            "entries",
+            0
+          ],
+          "set": {
+            "reason": "NOT_OBSERVED"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unknown-with-no-renderable-references",
+      "schema": "FeedSnapshot",
+      "wire": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"entries\":[{\"availability\":\"UNKNOWN\",\"reason\":\"NOT_OBSERVED\",\"scope\":{\"chainId\":\"cf000000-0000-4000-8000-000000000003\",\"profileId\":\"cf000000-0000-4000-8000-000000000007\",\"protocol\":\"VLESS\",\"role\":\"DEFAULT\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}}],\"header\":{\"pendingDurationMs\":\"3600000\",\"quotaBytes\":null,\"usage\":{\"downBytes\":null,\"observedAt\":null,\"reason\":\"NOT_OBSERVED\",\"upBytes\":null}},\"revision\":\"9007199254740993\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"validUntil\":\"2026-12-24T12:00:00Z\"}",
+      "reject": [
+        {
+          "name": "unknown-not-down",
+          "at": [
+            "entries",
+            0
+          ],
+          "set": {
+            "reason": "DOWN"
+          }
+        },
+        {
+          "name": "unknown-is-not-fabricated-zero",
+          "at": [
+            "header",
+            "usage"
+          ],
+          "set": {
+            "upBytes": "0"
+          }
+        },
+        {
+          "name": "deferred-is-not-no-expiry",
+          "at": [
+            "header"
+          ],
+          "set": {
+            "expiresAt": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "select-subscription",
+      "schema": "CabinetDeliverySelector",
+      "wire": "{\"kind\":\"SUBSCRIPTION\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {
+          "name": "subscription-action-does-not-target-one-profile",
+          "set": {
+            "profileId": "cf000000-0000-4000-8000-000000000008"
+          }
+        },
+        {
+          "name": "no-foreign-authority-assertion",
+          "set": {
+            "accountId": "cf000000-0000-4000-8000-000000000002"
+          }
+        }
+      ]
+    },
+    {
+      "name": "select-vless",
+      "schema": "CabinetDeliverySelector",
+      "wire": "{\"kind\":\"VLESS_LINK\",\"profileId\":\"cf000000-0000-4000-8000-000000000008\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {
+          "name": "explicit-exact-profile",
+          "remove": [
+            "profileId"
+          ]
+        },
+        {
+          "name": "no-client-address",
+          "set": {
+            "url": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-delivery-ticket",
+          "set": {
+            "ticket": "fixture-forbidden"
+          }
+        }
+      ]
+    },
+    {
+      "name": "select-tunnel",
+      "schema": "CabinetDeliverySelector",
+      "wire": "{\"kind\":\"TUNNEL_CONFIG\",\"profileId\":\"ce000000-0000-4000-8000-000000000008\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {
+          "name": "no-config-inline",
+          "set": {
+            "config": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-protected-ref",
+          "set": {
+            "configRef": "cf000000-0000-4000-8000-000000000023"
+          }
+        },
+        {
+          "name": "no-bearer",
+          "set": {
+            "subId": "fixture-forbidden"
+          }
+        },
+        {
+          "name": "no-disclosure-channel-override",
+          "set": {
+            "destination": "fixture-forbidden"
+          }
+        }
+      ]
+    }
+  ]
+}

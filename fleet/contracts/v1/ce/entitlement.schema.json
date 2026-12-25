@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/ce/entitlement.schema.json",
+  "title": "CE v1 account, entitlement and profile vocabulary",
+  "description": "Managed-only DTOs and composable fragments; reference a named definition, not the catalog root.",
+  "not": {},
+  "$defs": {
+    "DisplayName": {"type": "string", "minLength": 1},
+    "PositiveDecimal": {
+      "$ref": "../common.schema.json#/$defs/UnsignedDecimal",
+      "not": {"const": "0"}
+    },
+    "Account": {
+      "type": "object", "additionalProperties": false,
+      "required": ["accountId", "displayName", "state", "revision"],
+      "properties": {
+        "accountId": {"$ref": "../common.schema.json#/$defs/AccountId"},
+        "displayName": {"$ref": "#/$defs/DisplayName"},
+        "state": {"enum": ["ACTIVE", "RETIRED"]},
+        "revision": {"$ref": "../common.schema.json#/$defs/Revision"}
+      }
+    },
+    "SubscriptionCreate": {
+      "type": "object", "additionalProperties": false,
+      "required": ["displayName"],
+      "properties": {
+        "displayName": {"$ref": "#/$defs/DisplayName"},
+        "quotaBytes": {"$ref": "../common.schema.json#/$defs/QuotaBytes", "default": null},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/ExpiresAt", "default": null}
+      }
+    },
+    "SubscriptionPatch": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "quotaBytes": {"$ref": "../common.schema.json#/$defs/QuotaBytes"},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/ExpiresAt"}
+      }
+    },
+    "SubscriptionRenew": {
+      "description": "Explicit new period, guarded by current quota epoch and C0 If-Match/Idempotency-Key. Null removes expiry; this request is not an implicit re-enable.",
+      "type": "object", "additionalProperties": false,
+      "required": ["quotaEpoch"],
+      "oneOf": [{"required": ["expiresAt"]}, {"required": ["pendingDurationMs"]}],
+      "properties": {
+        "quotaEpoch": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/ExpiresAt"},
+        "pendingDurationMs": {"$ref": "#/$defs/PositiveDecimal"}
+      }
+    },
+    "Entitlement": {
+      "type": "object", "additionalProperties": false,
+      "required": ["subscriptionId", "entitlementRevision", "quotaEpoch", "enabled", "quotaBytes", "disableReasons"],
+      "oneOf": [{"required": ["expiresAt"]}, {"required": ["pendingDurationMs"]}],
+      "properties": {
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "entitlementRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "quotaEpoch": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "enabled": {"type": "boolean", "description": "Desired administrative switch, not proof of effective access."},
+        "quotaBytes": {"$ref": "../common.schema.json#/$defs/QuotaBytes"},
+        "expiresAt": {"$ref": "../common.schema.json#/$defs/ExpiresAt"},
+        "pendingDurationMs": {"$ref": "#/$defs/PositiveDecimal", "description": "Explicit deferred first-use expiry, only when expiresAt is absent."},
+        "disableReasons": {
+          "type": "array", "uniqueItems": true,
+          "items": {"enum": ["MANUAL", "QUOTA_EXHAUSTED", "EXPIRED", "REVOKED"]}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"enabled": {"const": false}}},
+          "then": {"properties": {"disableReasons": {"contains": {"enum": ["MANUAL", "REVOKED"]}}}},
+          "else": {"properties": {"disableReasons": {"not": {"contains": {"enum": ["MANUAL", "REVOKED"]}}}}}
+        },
+        {
+          "if": {"properties": {"quotaBytes": {"const": "0"}}},
+          "then": {"properties": {"disableReasons": {"contains": {"const": "QUOTA_EXHAUSTED"}}}}
+        },
+        {
+          "if": {"properties": {"quotaBytes": {"type": "null"}}},
+          "then": {"properties": {"disableReasons": {"not": {"contains": {"const": "QUOTA_EXHAUSTED"}}}}}
+        }
+      ]
+    },
+    "Subscription": {
+      "type": "object", "additionalProperties": false,
+      "required": ["accountId", "entitlement"],
+      "properties": {
+        "accountId": {"$ref": "../common.schema.json#/$defs/AccountId"},
+        "entitlement": {"$ref": "#/$defs/Entitlement"}
+      }
+    },
+    "SubscriptionSummary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["subscription", "usage"],
+      "properties": {
+        "subscription": {"$ref": "#/$defs/Subscription"},
+        "usage": {"$ref": "accounting.schema.json#/$defs/UsageTotals"}
+      }
+    },
+    "Protocol": {"enum": ["VLESS", "AWG", "WG"]},
+    "ProfileRole": {"enum": ["DEFAULT", "ROUTE"]},
+    "ProfileScope": {
+      "type": "object", "additionalProperties": false,
+      "required": ["profileId", "subscriptionId", "chainId", "protocol", "role"],
+      "properties": {
+        "profileId": {"$ref": "../common.schema.json#/$defs/ProfileId"},
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "protocol": {"$ref": "#/$defs/Protocol"},
+        "role": {"$ref": "#/$defs/ProfileRole"}
+      }
+    },
+    "ProfileReason": {"enum": ["AWAITING_APPLY", "APPLY_FAILED", "VERIFICATION_PENDING", "REAL_OFFLINE", "STALE_EVIDENCE"]},
+    "Profile": {
+      "description": "VERIFIED, PUBLISHED and REVOKED require appliedGeneration equal to desiredGeneration. The producer and consumer enforce this cross-field rule in addition to JSON Schema.",
+      "type": "object", "additionalProperties": false,
+      "required": ["scope", "status", "desiredGeneration", "appliedGeneration", "topologyRevision", "lastVerifiedAt", "effectiveAccess", "reason"],
+      "properties": {
+        "scope": {"$ref": "#/$defs/ProfileScope"},
+        "status": {"enum": ["PENDING", "APPLYING", "VERIFIED", "PUBLISHED", "ERROR", "REVOKING", "REVOKED"]},
+        "desiredGeneration": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "appliedGeneration": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Generation"}, {"type": "null"}]},
+        "topologyRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "lastVerifiedAt": {
+          "oneOf": [{"$ref": "../common.schema.json#/$defs/Timestamp"}, {"type": "null"}],
+          "description": "Time of verified evidence, not delivery or read time. Null means no trusted observation; STALE_EVIDENCE retains its former verified time."
+        },
+        "effectiveAccess": {"enum": ["ALLOW", "DENY", null]},
+        "reason": {"oneOf": [{"$ref": "#/$defs/ProfileReason"}, {"type": "null"}]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"enum": ["VERIFIED", "PUBLISHED", "REVOKED"]}}},
+          "then": {"properties": {
+            "appliedGeneration": {"$ref": "../common.schema.json#/$defs/Generation"},
+            "lastVerifiedAt": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+            "effectiveAccess": {"enum": ["ALLOW", "DENY"]}, "reason": {"type": "null"}
+          }},
+          "else": {"properties": {"reason": {"$ref": "#/$defs/ProfileReason"}}}
+        },
+        {"if": {"properties": {"status": {"const": "PUBLISHED"}}}, "then": {"properties": {"effectiveAccess": {"const": "ALLOW"}}}},
+        {"if": {"properties": {"status": {"const": "REVOKED"}}}, "then": {"properties": {"effectiveAccess": {"const": "DENY"}}}},
+        {
+          "if": {"properties": {"reason": {"const": "STALE_EVIDENCE"}}},
+          "then": {"properties": {
+            "effectiveAccess": {"type": "null"},
+            "lastVerifiedAt": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+            "appliedGeneration": {"$ref": "../common.schema.json#/$defs/Generation"}
+          }},
+          "else": {
+            "if": {"properties": {"effectiveAccess": {"type": "string"}}},
+            "then": {"properties": {
+              "lastVerifiedAt": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+              "appliedGeneration": {"$ref": "../common.schema.json#/$defs/Generation"}
+            }},
+            "else": {"properties": {"lastVerifiedAt": {"type": "null"}}}
+          }
+        }
+      ]
+    },
+    "ProfilesPage": {
+      "allOf": [
+        {"$ref": "../common.schema.json#/$defs/Page"},
+        {"properties": {"items": {"items": {"$ref": "#/$defs/Profile"}}}}
+      ]
+    },
+    "ProfileIntent": {
+      "description": "Assigned-real-only desired item; secret delivery is not part of this metadata. For ALLOW, also check any absolute deadline against trusted time before apply.",
+      "type": "object", "additionalProperties": false,
+      "required": ["scope", "entitlement", "operationId", "desiredGeneration", "topologyRevision", "desiredAccess"],
+      "properties": {
+        "scope": {"$ref": "#/$defs/ProfileScope"},
+        "entitlement": {"$ref": "#/$defs/Entitlement"},
+        "operationId": {"$ref": "../common.schema.json#/$defs/OperationId"},
+        "desiredGeneration": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "topologyRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "desiredAccess": {"enum": ["ALLOW", "DENY"], "description": "Reconciled intent, including deliberate disabled provisioning; ALLOW cannot override entitlement denies."}
+      },
+      "if": {"properties": {"desiredAccess": {"const": "ALLOW"}}},
+      "then": {"properties": {"entitlement": {"properties": {
+        "enabled": {"const": true},
+        "disableReasons": {"maxItems": 0},
+        "quotaBytes": {"not": {"const": "0"}}
+      }}}}
+    },
+    "ProfileTombstone": {
+      "description": "Fenced deny intent, not an ACK. Keep until older authorities are fenced and reconciliation proves safe removal.",
+      "type": "object", "additionalProperties": false,
+      "required": ["profileId", "subscriptionId", "operationId", "desiredGeneration", "topologyRevision"],
+      "properties": {
+        "profileId": {"$ref": "../common.schema.json#/$defs/ProfileId"},
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "operationId": {"$ref": "../common.schema.json#/$defs/OperationId"},
+        "desiredGeneration": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "topologyRevision": {"$ref": "../common.schema.json#/$defs/Revision"}
+      }
+    },
+    "RealDesired": {
+      "description": "Assigned REAL only; role selection is authenticated, even with empty arrays. All items are scoped to this assignment and the issued desiredRevision. The REAL cursor and ETag include desiredRevision, which advances even on profile-only or tombstone changes.",
+      "type": "object", "unevaluatedProperties": false,
+      "allOf": [{"$ref": "../ct/agent.schema.json#/$defs/AssignedDesiredCore"}],
+      "required": ["profiles", "tombstones"],
+      "properties": {
+        "assignment": {"properties": {"role": {"const": "REAL"}}},
+        "profiles": {"type": "array", "items": {"$ref": "#/$defs/ProfileIntent"}},
+        "tombstones": {"type": "array", "items": {"$ref": "#/$defs/ProfileTombstone"}}
+      }
+    },
+    "ProfileAckFields": {
+      "description": "Composition only: CT's scopeId and desired/appliedGeneration remain assignment fields. Not an open standalone wire DTO.",
+      "allOf": [{"$ref": "../ct/agent.schema.json#/$defs/AckCore"}],
+      "type": "object",
+      "required": ["chainId", "profileId", "subscriptionId", "desiredRevision", "desiredProfileGeneration", "appliedProfileGeneration", "effectiveAccess"],
+      "properties": {
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "profileId": {"$ref": "../common.schema.json#/$defs/ProfileId"},
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "desiredRevision": {"$ref": "../common.schema.json#/$defs/Revision", "description": "Revision of the issued RealDesired; distinct from CT documentRevision and topologyRevision."},
+        "desiredProfileGeneration": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "appliedProfileGeneration": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "effectiveAccess": {"enum": ["ALLOW", "DENY"], "description": "Verified local outcome for the issued and still-current operation and profile intent; not an independent path probe."}
+      }
+    },
+    "ProfileAck": {
+      "description": "Closed CE base ACK. CF may specify a separately negotiated closed variant with a typed protected descriptor; neither this nor CT TopologyAck accepts that field.",
+      "allOf": [{"$ref": "#/$defs/ProfileAckFields"}], "unevaluatedProperties": false
+    }
+  }
+}
