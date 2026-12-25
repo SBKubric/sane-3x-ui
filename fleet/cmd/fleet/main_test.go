@@ -1,0 +1,37 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func TestCheckMigrationsPrintsOfflineResult(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"check-migrations"}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 || stdout.String() != "0001 E02 fleet_core\nmigration registrations validated offline: 1 (SQL not executed)\n" {
+		t.Fatalf("exit=%d, stdout=%q, stderr=%q", code, &stdout, &stderr)
+	}
+}
+
+func TestCLIRejectsImplicitStartupAndUnknownArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		text string
+	}{
+		{"no command", nil, 2, "usage:"},
+		{"serve disabled", []string{"serve"}, 1, "not implemented"},
+		{"no listen flag", []string{"serve", "--listen=0.0.0.0:443"}, 2, "usage:"},
+		{"no extra options", []string{"check-migrations", "--apply"}, 2, "usage:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, &stdout, &stderr)
+			if code != tc.code || stdout.Len() != 0 || !strings.Contains(stderr.String(), tc.text) {
+				t.Fatalf("exit=%d, stdout=%q, stderr=%q", code, &stdout, &stderr)
+			}
+		})
+	}
+}
