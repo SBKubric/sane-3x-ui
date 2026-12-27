@@ -4,6 +4,7 @@ package assignment
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -60,7 +61,20 @@ func TestRenameFailureRemovesCandidate(t *testing.T) {
 	path, saved := filepath.Join(dir, stateFile), filepath.Join(dir, "saved.json")
 	must(t, os.Rename(path, saved))
 	must(t, os.Mkdir(path, 0o700))
-	wantError(t, m.Stage(source.Scope), syscall.EISDIR)
+	// Root.Rename may reject the destination directory itself (EEXIST)
+	// or let renameat reject the file-to-directory replacement (EISDIR).
+	var link *os.LinkError
+	stageErr := m.Stage(source.Scope)
+	if !errors.As(stageErr, &link) || link.Old != nextFile || link.New != stateFile ||
+		(!errors.Is(link.Err, syscall.EISDIR) && !errors.Is(link.Err, syscall.EEXIST)) {
+		t.Fatalf("expected candidate rename onto a directory to fail, got %v", stageErr)
+	}
+	// A staged scope can be visible through Status before it has a cursor.
+	status, statusErr := m.Status(source.Scope)
+	wantError(t, statusErr, ErrScope)
+	if status != (Status{}) {
+		t.Fatal("rename failure exposed uncommitted status")
+	}
 	if _, ok := m.Cursor(source.Scope); ok || r.applies != 0 {
 		t.Fatal("rename failure published a cursor or started runtime")
 	}
