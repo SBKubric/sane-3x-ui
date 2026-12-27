@@ -63,14 +63,14 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: SBKubric/sane-3x-ui-monitoring
-          ref: f8a2f6e11418818fd6a20e98c48d38633de2955d
+          ref: 3030c5044a5f8d1562988e9d8b403f78e2a1e1fa
           path: monitoring
           persist-credentials: false
       - name: Orchestrator CLI consumer only
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: SBKubric/sane-3x-ui-orchestrator
-          ref: 772fb2aa0bfe9fb11369d1e321bfac9bb996c7ab
+          ref: b30df3b60176ff40fe8603a7a64e4bb769a3e9a1
           path: orchestrator
           persist-credentials: false
           sparse-checkout: roles/panel/tasks/monitoring.yml
