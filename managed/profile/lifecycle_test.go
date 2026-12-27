@@ -44,6 +44,56 @@ func TestVerifiedAckAndDescriptorMatchGoldens(t *testing.T) {
 	matchJSON(t, extended.ProfileDescriptor, golden(t, "cf/wire.golden.json", "protected-descriptor"))
 }
 
+func TestInvalidRuntimeConfirmationFailsClosed(t *testing.T) {
+	for _, access := range []Access{Allow, Deny} {
+		t.Run(string(access), func(t *testing.T) {
+			for _, tc := range []struct {
+				name string
+				edit func(*Outcome, Intent, *time.Time)
+				want error
+			}{
+				{"zero", func(o *Outcome, _ Intent, _ *time.Time) { o.VerifiedAt = time.Time{} }, ErrVerification},
+				{"before_issue", func(o *Outcome, in Intent, _ *time.Time) { o.VerifiedAt = in.IssuedAt.Add(-time.Nanosecond) }, ErrVerification},
+				{"future", func(o *Outcome, _ Intent, now *time.Time) { o.VerifiedAt = now.Add(time.Nanosecond) }, ErrVerification},
+				{"deadline_during_action", func(_ *Outcome, in Intent, now *time.Time) { *now = in.ValidUntil }, ErrPolicy},
+				{"different_attempt_same_key", func(o *Outcome, _ Intent, _ *time.Time) { o.Attempt.token = new(byte) }, ErrVerification},
+				{"different_access", func(o *Outcome, _ Intent, _ *time.Time) {
+					if o.Access == Allow {
+						o.Access = Deny
+					} else {
+						o.Access = Allow
+					}
+				}, ErrVerification},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					a, r, in, ref := fixture(t, true)
+					now := in.IssuedAt.Add(time.Second)
+					a.now = func() time.Time { return now }
+					edit := func(o *Outcome) { tc.edit(o, in, &now) }
+					if access == Allow {
+						r.alterActivation = edit
+					} else {
+						in.Access, ref = Deny, ConfigBinding{}
+						r.alterEvidence = edit
+					}
+					mustStage(t, a, in, ref)
+					mustApply(t, a, in.Key)
+					if got, err := a.Verify(in.Key); got != (ProfileAck{}) || !errors.Is(err, tc.want) || r.active || r.applied != (Attempt{}) {
+						t.Fatalf("Verify did not reject and clear the invalid confirmation: %v", err)
+					}
+					wantExport := ErrNotReady
+					if tc.want == ErrPolicy {
+						wantExport = ErrPolicy
+					}
+					if got, err := a.Export(in.Key); got != (DescriptorProfileAck{}) || !errors.Is(err, wantExport) {
+						t.Fatalf("Export exposed the invalid confirmation: %v", err)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestRetireFencesAssignmentEvenAfterExactRetry(t *testing.T) {
 	a, runtime, intent, binding := fixture(t, true)
 	verifyIntent(t, a, intent, binding)
@@ -89,6 +139,7 @@ type fakeRuntime struct {
 	verifyErr       error
 	activateErr     error
 	alterEvidence   func(*Outcome)
+	alterActivation func(*Outcome)
 	applyCalls      int
 	verifyCalls     int
 	activateCalls   int
@@ -117,25 +168,40 @@ func (r *fakeRuntime) Apply(attempt Attempt, in Intent) error {
 	return r.applyErr
 }
 
-func (r *fakeRuntime) Verify(attempt Attempt) (Outcome, error) {
+func (r *fakeRuntime) Verify(attempt Attempt, now func() time.Time) (Outcome, error) {
 	r.verifyCalls++
 	if r.applied != attempt || r.verifyErr != nil {
 		return Outcome{}, r.verifyErr
 	}
-	o := Outcome{Attempt: r.applied, Access: r.access, EnforcementVerified: true, RuntimeDigest: r.digest}
+	o := r.outcome()
+	if r.access == Deny {
+		o.VerifiedAt = now()
+	}
 	if r.alterEvidence != nil {
 		r.alterEvidence(&o)
 	}
 	return o, nil
 }
 
-func (r *fakeRuntime) Activate(attempt Attempt) error {
+func (r *fakeRuntime) Activate(attempt Attempt, now func() time.Time) (Outcome, error) {
 	r.activateCalls++
 	if r.applied != attempt || r.access != Allow {
-		return errors.New("wrong activation attempt")
+		return Outcome{}, errors.New("wrong activation attempt")
 	}
 	r.active = true
-	return r.activateErr
+	if r.activateErr != nil {
+		return Outcome{}, r.activateErr
+	}
+	o := r.outcome()
+	o.VerifiedAt = now()
+	if r.alterActivation != nil {
+		r.alterActivation(&o)
+	}
+	return o, nil
+}
+
+func (r *fakeRuntime) outcome() Outcome {
+	return Outcome{Attempt: r.applied, Access: r.access, EnforcementVerified: true, RuntimeDigest: r.digest}
 }
 
 func fixture(t *testing.T, negotiated bool) (*Adapter, *fakeRuntime, Intent, ConfigBinding) {

@@ -111,23 +111,28 @@ type Attempt struct {
 // StageDisabled, Apply and Verify must leave access disabled. Verify inspects
 // this attempt's installed state and enforcement (limiter for ALLOW,
 // stop/fence for DENY). Activate opens only the exact verified ALLOW attempt
-// under its applied policy; nil means the runtime confirmed activation.
+// under its applied policy and confirms the same evidence handle. The runtime
+// samples the supplied trusted clock at confirmation: in Verify for a closed
+// DENY, in Activate for an effective ALLOW. It must not retain the clock.
 // No raw config, credential, or resolver is passed to the runtime here.
 type Runtime interface {
 	Disable(RealScope, ProfileScope)
 	StageDisabled(Attempt) error
 	Apply(Attempt, Intent) error
-	Verify(Attempt) (Outcome, error)
-	Activate(Attempt) error
+	Verify(Attempt, func() time.Time) (Outcome, error)
+	Activate(Attempt, func() time.Time) (Outcome, error)
 }
 
 // Outcome is trusted runtime evidence, not an ACK. RuntimeDigest must be an
 // opaque, non-secret CT evidence handle, never runtime diagnostics or config.
+// VerifiedAt is the instant of the final access confirmation, not a policy
+// check time; disabled ALLOW verification does not yet have one.
 type Outcome struct {
 	Attempt             Attempt
 	Access              Access
 	EnforcementVerified bool
 	RuntimeDigest       string
+	VerifiedAt          time.Time
 }
 
 // AckCore mirrors the existing assignment-scoped CT fields. This package
@@ -325,7 +330,7 @@ func (a *Adapter) Verify(key Key) (ProfileAck, error) {
 	if a.phase != applied {
 		return ProfileAck{}, ErrNotReady
 	}
-	outcome, err := a.runtime.Verify(a.attempt)
+	outcome, err := a.runtime.Verify(a.attempt, a.now)
 	if err != nil || outcome.Attempt != a.attempt || outcome.Access != a.current.Access ||
 		!outcome.EnforcementVerified || outcome.RuntimeDigest == "" || !utf8.ValidString(outcome.RuntimeDigest) {
 		a.reset(idle)
@@ -336,7 +341,8 @@ func (a *Adapter) Verify(key Key) (ProfileAck, error) {
 		return ProfileAck{}, err
 	}
 	if outcome.Access == Allow {
-		if err := a.runtime.Activate(a.attempt); err != nil {
+		activation, err := a.runtime.Activate(a.attempt, a.now)
+		if err != nil {
 			a.reset(idle)
 			return ProfileAck{}, ErrRuntime
 		}
@@ -344,13 +350,24 @@ func (a *Adapter) Verify(key Key) (ProfileAck, error) {
 		if err := a.checkPolicy(now); err != nil {
 			return ProfileAck{}, err
 		}
+		if activation.Attempt != outcome.Attempt || activation.Access != outcome.Access ||
+			!activation.EnforcementVerified || activation.RuntimeDigest != outcome.RuntimeDigest {
+			a.reset(idle)
+			return ProfileAck{}, ErrVerification
+		}
+		outcome = activation
+	}
+	verifiedAt := outcome.VerifiedAt.UTC()
+	if verifiedAt.IsZero() || verifiedAt.Before(a.current.IssuedAt) || verifiedAt.After(now) {
+		a.reset(idle)
+		return ProfileAck{}, ErrVerification
 	}
 	a.ack = ProfileAck{
 		AckCore: AckCore{
 			OperationID: key.OperationID, ScopeID: key.Real.AssignmentID, AgentIncarnation: key.Real.AgentIncarnation,
 			DesiredGeneration: key.Real.Generation, AppliedGeneration: key.Real.Generation,
 			TopologyRevision: key.TopologyRevision, DocumentRevision: key.DocumentRevision,
-			RuntimeDigest: outcome.RuntimeDigest, Status: "APPLIED", VerifiedAt: now.UTC(),
+			RuntimeDigest: outcome.RuntimeDigest, Status: "APPLIED", VerifiedAt: verifiedAt,
 		},
 		ChainID: key.Scope.ChainID, ProfileID: key.Scope.ProfileID, SubscriptionID: key.Scope.SubscriptionID,
 		DesiredRevision: key.DesiredRevision, DesiredProfileGeneration: key.ProfileGeneration,
