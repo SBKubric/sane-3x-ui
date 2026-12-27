@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/ce/accounting.schema.json",
+  "title": "CE v1 usage and escrow vocabulary",
+  "description": "Managed-only DTOs. Scope and cross-record state must be verified by the receiving owner. Reference a named definition, not the catalog root.",
+  "not": {},
+  "$defs": {
+    "AgentIncarnation": {"$ref": "../ct/agent.schema.json#/$defs/Incarnation"},
+    "EventSequence": {"$ref": "../common.schema.json#/$defs/Sequence", "not": {"const": "0"}},
+    "PositiveBytes": {"$ref": "../common.schema.json#/$defs/Bytes", "not": {"const": "0"}},
+    "LocalCredentialId": {"type": "string", "minLength": 1, "description": "Opaque non-secret local binding ID scoped to the real, not a credential, public key, subId, email or numeric global ID."},
+    "UsageEvent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["seq", "subscriptionId", "localCredentialId", "quotaEpoch", "upBytes", "downBytes", "observedAt"],
+      "properties": {
+        "seq": {"$ref": "#/$defs/EventSequence"},
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "localCredentialId": {"$ref": "#/$defs/LocalCredentialId"},
+        "quotaEpoch": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "grantId": {"$ref": "../common.schema.json#/$defs/GrantId"},
+        "upBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "downBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "observedAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      }
+    },
+    "UsageBatch": {
+      "type": "object", "additionalProperties": false,
+      "required": ["agentIncarnation", "firstSeq", "events"],
+      "properties": {
+        "agentIncarnation": {"$ref": "#/$defs/AgentIncarnation"},
+        "firstSeq": {"$ref": "#/$defs/EventSequence", "description": "First event sequence in this batch; a newly bound stream starts at 1."},
+        "events": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/UsageEvent"}}
+      }
+    },
+    "UsageAck": {
+      "type": "object", "additionalProperties": false,
+      "required": ["agentIncarnation", "ackSeq"],
+      "properties": {
+        "agentIncarnation": {"$ref": "#/$defs/AgentIncarnation"},
+        "ackSeq": {"$ref": "../common.schema.json#/$defs/Sequence", "description": "Highest durably committed contiguous sequence in this authenticated stream; 0 means no committed events."}
+      }
+    },
+    "UsageTotals": {
+      "type": "object", "additionalProperties": false,
+      "required": ["upBytes", "downBytes", "observedAt", "reason"],
+      "properties": {
+        "upBytes": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Bytes"}, {"type": "null"}]},
+        "downBytes": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Bytes"}, {"type": "null"}]},
+        "observedAt": {
+          "oneOf": [{"$ref": "../common.schema.json#/$defs/Timestamp"}, {"type": "null"}],
+          "description": "Trusted sample time, or last trusted sample time for STALE. Null when there is no trustworthy observation for the reported aggregate."
+        },
+        "reason": {"enum": [null, "NOT_OBSERVED", "USAGE_GAP", "STALE", "COLLECTOR_RESET"]}
+      },
+      "if": {"properties": {"reason": {"type": "null"}}},
+      "then": {"properties": {
+        "upBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "downBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "observedAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}
+      }},
+      "else": {
+        "properties": {"upBytes": {"type": "null"}, "downBytes": {"type": "null"}},
+        "if": {"properties": {"reason": {"const": "STALE"}}},
+        "then": {"properties": {"observedAt": {"$ref": "../common.schema.json#/$defs/Timestamp"}}},
+        "else": {"properties": {"observedAt": {"type": "null"}}}
+      }
+    },
+    "GrantClaimHeaders": {
+      "description": "Normalized projection of only CE mutation headers. Claim creates a grant: no If-Match, and the UUID must equal body idempotencyKey.",
+      "type": "object", "additionalProperties": false,
+      "required": ["Idempotency-Key"],
+      "properties": {"Idempotency-Key": {"$ref": "../common.schema.json#/$defs/IdempotencyKey"}}
+    },
+    "GrantCloseHeaders": {
+      "description": "Normalized CE mutation headers. Closing an existing grant requires a UUID key and a strong ETag scoped to that grant and the wire representation.",
+      "type": "object", "additionalProperties": false,
+      "required": ["Idempotency-Key", "If-Match"],
+      "properties": {
+        "Idempotency-Key": {"$ref": "../common.schema.json#/$defs/IdempotencyKey"},
+        "If-Match": {"$ref": "../common.schema.json#/$defs/IfMatch"}
+      }
+    },
+    "GrantReceiptHeaders": {
+      "description": "Projected CE response headers only. A 200 tranche receipt includes the close-authority ETag; RESERVED_PENDING has none.",
+      "type": "object", "additionalProperties": false,
+      "required": ["ETag"],
+      "properties": {"ETag": {"$ref": "../common.schema.json#/$defs/StrongETag"}}
+    },
+    "GrantClaim": {
+      "type": "object", "additionalProperties": false,
+      "required": ["quotaEpoch", "desiredBytes", "idempotencyKey"],
+      "properties": {
+        "quotaEpoch": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "desiredBytes": {"$ref": "#/$defs/PositiveBytes"},
+        "idempotencyKey": {"$ref": "../common.schema.json#/$defs/IdempotencyKey"}
+      }
+    },
+    "Grant": {
+      "type": "object", "additionalProperties": false,
+      "required": ["grantId", "subscriptionId", "chainId", "nodeId", "assignmentId", "assignmentGeneration", "amount", "used", "notBefore", "notAfter", "epoch", "agentIncarnation", "revision"],
+      "properties": {
+        "grantId": {"$ref": "../common.schema.json#/$defs/GrantId"},
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "nodeId": {"$ref": "../common.schema.json#/$defs/NodeId"},
+        "assignmentId": {"$ref": "../common.schema.json#/$defs/AssignmentId", "description": "Immutable issuing assignment; not rebound to a replacement on the same chain."},
+        "assignmentGeneration": {"$ref": "../common.schema.json#/$defs/Generation", "description": "Issuing assignment fence, independent of grant revision and quota epoch."},
+        "amount": {"$ref": "#/$defs/PositiveBytes"},
+        "used": {"$ref": "../common.schema.json#/$defs/Bytes", "description": "Confirmed consumed bytes, not a replacement for durable local usage."},
+        "notBefore": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+        "notAfter": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+        "epoch": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "agentIncarnation": {"$ref": "#/$defs/AgentIncarnation"},
+        "revision": {"$ref": "../common.schema.json#/$defs/Revision", "description": "Revision of grant close authority, not a usage cursor. Ordinary debits do not advance it."}
+      }
+    },
+    "ClaimPending": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status"],
+      "properties": {"status": {"const": "RESERVED_PENDING"}},
+      "description": "No grant minted; capacity remains reserved or quarantined. This is not a wire error code and conveys no other real's identity."
+    },
+    "GrantClaimResult": {
+      "oneOf": [
+        {"$ref": "#/$defs/Grant", "properties": {"used": {"const": "0"}}},
+        {"$ref": "#/$defs/ClaimPending"}
+      ]
+    },
+    "GrantClose": {
+      "type": "object", "additionalProperties": false,
+      "required": ["finalCursor", "finalConsumedBytes", "fenceProof"],
+      "properties": {
+        "finalCursor": {"$ref": "../common.schema.json#/$defs/Sequence", "description": "Durable final cursor on the grant's issuing stream only; 0 is the no-event sentinel."},
+        "finalConsumedBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "fenceProof": {"type": "string", "minLength": 1, "description": "Opaque reference to independently verified old-authority stop evidence; a string or TTL alone is not proof."}
+      }
+    },
+    "RealReservation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["chainId", "nodeId", "reservedBytes", "quarantinedBytes"],
+      "properties": {
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "nodeId": {"$ref": "../common.schema.json#/$defs/NodeId"},
+        "reservedBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "quarantinedBytes": {"$ref": "../common.schema.json#/$defs/Bytes"}
+      }
+    },
+    "QuotaSummary": {
+      "description": "Scoped ledger snapshot, not observed traffic or a public feed DTO. Quota is a projection of entitlement, never independently writable.",
+      "type": "object", "additionalProperties": false,
+      "required": ["subscriptionId", "quotaEpoch", "revision", "asOf", "quotaBytes", "spentBytes", "reservedBytes", "quarantinedBytes", "availableBytes", "reservationsByReal"],
+      "properties": {
+        "subscriptionId": {"$ref": "../common.schema.json#/$defs/SubscriptionId"},
+        "quotaEpoch": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "revision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "asOf": {"$ref": "../common.schema.json#/$defs/Timestamp"},
+        "quotaBytes": {"$ref": "../common.schema.json#/$defs/QuotaBytes"},
+        "spentBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "reservedBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "quarantinedBytes": {"$ref": "../common.schema.json#/$defs/Bytes"},
+        "availableBytes": {"$ref": "../common.schema.json#/$defs/QuotaBytes", "description": "Globally unallocated bytes for finite policy; null for unlimited."},
+        "reservationsByReal": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/RealReservation"}}
+      },
+      "if": {"properties": {"quotaBytes": {"type": "null"}}},
+      "then": {"properties": {
+        "reservedBytes": {"const": "0"}, "quarantinedBytes": {"const": "0"},
+        "availableBytes": {"type": "null"}, "reservationsByReal": {"maxItems": 0}
+      }},
+      "else": {"properties": {"availableBytes": {"$ref": "../common.schema.json#/$defs/Bytes"}}}
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "reviewedSource": "306cb116",
+  "currentDefinition": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/fc/finance.schema.json#/$defs/CurrentFinance",
+  "fcWireFixtures": "fleet/contracts/v1/fc/fixtures/wire.json",
+  "currentCases": {
+    "linked-published": {"authority": "linked-subscriber", "ownerState": "current-period-publication", "fcWire": "underfunded"},
+    "linked-missing": {"authority": "linked-subscriber", "ownerState": "no-current-publication", "fcWire": "unpublished"},
+    "page-bearer-not-cabinet": {"authority": "page-bearer-only", "response": "denied"},
+    "unbound-not-linked": {"authority": "request-gate", "response": "denied"},
+    "support-not-subscriber": {"authority": "support-only", "response": "denied"},
+    "anonymous": {"authority": "none", "response": "unauthenticated"}
+  },
+  "privateActions": ["ledger", "audit", "draft", "edit", "preview", "publish", "unpublish"],
+  "draftEditDenials": [
+    {"authority": "linked-subscriber", "action": "draft", "response": "denied"},
+    {"authority": "linked-subscriber", "action": "edit", "response": "denied"},
+    {"authority": "support-only", "action": "draft", "response": "denied"},
+    {"authority": "support-only", "action": "edit", "response": "denied"}
+  ],
+  "privateCases": {
+    "linked-subscriber": {"ownerAuthorized": [], "otherActionsResponse": "denied"},
+    "support-only": {"ownerAuthorized": [], "otherActionsResponse": "denied"},
+    "page-bearer-only": {"ownerAuthorized": [], "otherActionsResponse": "denied"},
+    "legacy-mapped-standalone": {"ownerAuthorized": [], "otherActionsResponse": "denied"},
+    "central-role-without-finance-grant": {"ownerAuthorized": [], "otherActionsResponse": "denied"},
+    "explicit-ledger-and-preview-grants": {"ownerAuthorized": ["ledger", "preview"], "otherActionsResponse": "denied"},
+    "explicit-publication-grants": {"ownerAuthorized": ["publish", "unpublish"], "otherActionsResponse": "denied"},
+    "explicit-audit-grant": {"ownerAuthorized": ["audit"], "otherActionsResponse": "denied"}
+  }
+}

@@ -1,0 +1,211 @@
+{
+  "contractVersion": "1.0.0",
+  "headers": {
+    "Idempotency-Key": "c7000000-0000-4000-8000-000000000061",
+    "If-Match": "\"assignment-a-v1-r1\""
+  },
+  "currentRevisions": {
+    "source": "9007199254740993",
+    "target": "9007199254740993"
+  },
+  "scope": "operator/assignment-a/a-to-b",
+  "fingerprint": "same-request",
+  "cases": [
+    {
+      "name": "active-edge-preview-does-not-reserve",
+      "preview": true,
+      "expected": {
+        "phase": "PLAN",
+        "newOperation": false
+      }
+    },
+    {
+      "name": "active-edge-move-operator-plan",
+      "expected": {
+        "operationId": "c7000000-0000-4000-8000-000000000051",
+        "phase": "PLAN",
+        "newOperation": true
+      }
+    },
+    {
+      "name": "standby-move-no-source-replacement",
+      "sourceActivation": "STANDBY",
+      "withoutReplacement": true,
+      "expected": {
+        "operationId": "c7000000-0000-4000-8000-000000000051",
+        "phase": "PLAN",
+        "newOperation": true
+      }
+    },
+    {
+      "name": "active-edge-without-replacement",
+      "withoutReplacement": true,
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "moving-node-cannot-replace-itself",
+      "bodyOverrides": {
+        "sourceReplacementNodeId": "c7000000-0000-4000-8000-000000000014"
+      },
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "replacement-cannot-be-foreign",
+      "bodyOverrides": {
+        "sourceReplacementNodeId": "c7000000-0000-4000-8000-000000000034"
+      },
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "target-cannot-be-source",
+      "bodyOverrides": {
+        "targetChainId": "c7000000-0000-4000-8000-000000000001"
+      },
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "source-cas-even-with-equal-revisions",
+      "bodyOverrides": {
+        "expectedSourceRevision": "9007199254740992"
+      },
+      "expected": {
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "target-cas-even-with-equal-revisions",
+      "bodyOverrides": {
+        "expectedTargetRevision": "9007199254740992"
+      },
+      "expected": {
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "other-assignment-etag-not-valid",
+      "headerOverrides": {
+        "If-Match": "\"assignment-b-v1-r1\""
+      },
+      "expected": {
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "mutating-assignment-requires-if-match",
+      "headerOverrides": {
+        "If-Match": null
+      },
+      "expected": {
+        "code": "INVALID_SYNTAX"
+      }
+    },
+    {
+      "name": "replay-returns-same-durable-operation-and-milestone-after-cas-changes",
+      "cached": {
+        "operation": "move-failed-after-fence",
+        "scope": "operator/assignment-a/a-to-b",
+        "headers": {
+          "Idempotency-Key": "c7000000-0000-4000-8000-000000000061",
+          "If-Match": "\"assignment-a-v1-r1\""
+        },
+        "fingerprint": "same-request"
+      },
+      "currentRevisions": {
+        "source": "9007199254740994",
+        "target": "9007199254740994"
+      },
+      "currentETag": "\"assignment-a-v1-r2\"",
+      "expected": {
+        "operationId": "c7000000-0000-4000-8000-000000000051",
+        "phase": "SOURCE_FENCED",
+        "newOperation": false
+      }
+    },
+    {
+      "name": "replay-different-fingerprint",
+      "cached": {
+        "operation": "move-failed-after-fence",
+        "scope": "operator/assignment-a/a-to-b",
+        "headers": {
+          "Idempotency-Key": "c7000000-0000-4000-8000-000000000061",
+          "If-Match": "\"assignment-a-v1-r1\""
+        },
+        "fingerprint": "different"
+      },
+      "expected": {
+        "code": "IDEMPOTENCY_CONFLICT"
+      }
+    },
+    {
+      "name": "request-with-lost-target-scope-cannot-read-cache",
+      "cached": {
+        "operation": "move-failed-after-fence",
+        "scope": "operator/assignment-a/a-to-b",
+        "headers": {
+          "Idempotency-Key": "c7000000-0000-4000-8000-000000000061",
+          "If-Match": "\"assignment-a-v1-r1\""
+        },
+        "fingerprint": "same-request"
+      },
+      "targetAuthorized": false,
+      "expected": {
+        "code": "SCOPE_DENIED"
+      }
+    },
+    {
+      "name": "request-with-lost-source-scope-cannot-read-cache",
+      "cached": {
+        "operation": "move-failed-after-fence",
+        "scope": "operator/assignment-a/a-to-b",
+        "headers": {
+          "Idempotency-Key": "c7000000-0000-4000-8000-000000000061",
+          "If-Match": "\"assignment-a-v1-r1\""
+        },
+        "fingerprint": "same-request"
+      },
+      "sourceAuthorized": false,
+      "expected": {
+        "code": "SCOPE_DENIED"
+      }
+    },
+    {
+      "name": "same-key-in-different-authorized-scope-does-not-read-cache",
+      "cached": {
+        "operation": "move-failed-after-fence",
+        "scope": "operator/another-assignment",
+        "headers": {
+          "Idempotency-Key": "c7000000-0000-4000-8000-000000000061",
+          "If-Match": "\"assignment-a-v1-r1\""
+        },
+        "fingerprint": "same-request"
+      },
+      "expected": {
+        "operationId": "c7000000-0000-4000-8000-000000000051",
+        "phase": "PLAN",
+        "newOperation": true
+      }
+    },
+    {
+      "name": "offline-target-cannot-create-move",
+      "targetAvailable": false,
+      "expected": {
+        "code": "UNAVAILABLE"
+      }
+    },
+    {
+      "name": "untrusted-source-snapshot-no-move",
+      "sourceTrusted": false,
+      "expected": {
+        "code": "UNTRUSTED_SNAPSHOT"
+      }
+    }
+  ]
+}

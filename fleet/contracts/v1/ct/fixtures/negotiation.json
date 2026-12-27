@@ -1,0 +1,198 @@
+{
+  "contractVersion": "1.0.0",
+  "descriptorCases": {
+    "offerOverrides": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]},
+    "cases": [
+      {
+        "name": "assigned-real-offered-supported-and-explicitly-enabled",
+        "role": "REAL", "assignmentStatus": "ASSIGNED", "descriptorSupported": true, "descriptorEnabled": true,
+        "selected": true
+      },
+      {
+        "name": "assigned-real-without-offer-keeps-base-selection",
+        "role": "REAL", "assignmentStatus": "ASSIGNED", "descriptorSupported": true, "descriptorEnabled": true,
+        "offerOverrides": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE"]},
+        "selected": false
+      },
+      {
+        "name": "assigned-real-without-opt-in-keeps-base-selection",
+        "role": "REAL", "assignmentStatus": "ASSIGNED", "descriptorSupported": true,
+        "selected": false
+      },
+      {
+        "name": "assigned-real-opted-in-but-server-does-not-support-it",
+        "role": "REAL", "assignmentStatus": "ASSIGNED", "descriptorSupported": false, "descriptorEnabled": true,
+        "selected": false
+      },
+      {
+        "name": "pending-planned-real-is-not-assigned",
+        "role": "REAL", "assignmentStatus": "PENDING_APPROVAL", "descriptorSupported": true, "descriptorEnabled": true,
+        "selected": false
+      },
+      {
+        "name": "unassigned-real-candidate-is-not-assigned",
+        "role": "REAL", "assignmentStatus": "UNASSIGNED", "descriptorSupported": true, "descriptorEnabled": true,
+        "selected": false
+      },
+      {
+        "name": "missing-assignment-state-does-not-authorize-descriptor",
+        "role": "REAL", "descriptorSupported": true, "descriptorEnabled": true,
+        "selected": false
+      },
+      {
+        "name": "assigned-edge-cannot-negotiate-even-if-it-also-offers-real-support",
+        "role": "EDGE", "assignmentStatus": "ASSIGNED", "descriptorSupported": true, "descriptorEnabled": true,
+        "offerOverrides": {"capabilities": ["ROLE_EDGE", "ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]},
+        "selected": false
+      },
+      {
+        "name": "assigned-bridge-cannot-negotiate-even-if-it-also-offers-real-support",
+        "role": "BRIDGE", "assignmentStatus": "ASSIGNED", "descriptorSupported": true, "descriptorEnabled": true,
+        "offerOverrides": {"capabilities": ["ROLE_BRIDGE", "ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]},
+        "selected": false
+      },
+      {
+        "name": "descriptor-cannot-negotiate-an-unsupported-major",
+        "role": "REAL", "assignmentStatus": "ASSIGNED", "descriptorSupported": true, "descriptorEnabled": true,
+        "offerOverrides": {"protocolVersions": ["2", "3"]},
+        "code": "UNSUPPORTED_PROTOCOL"
+      },
+      {
+        "name": "descriptor-cannot-replace-required-generation-fence-capability",
+        "role": "REAL", "assignmentStatus": "ASSIGNED", "descriptorSupported": true, "descriptorEnabled": true,
+        "offerOverrides": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "PROFILE_DESCRIPTOR_V1"]},
+        "code": "ROLE_CAPABILITY_REQUIRED"
+      }
+    ]
+  },
+  "selectionCases": [
+    {
+      "name": "known-offered-selection-can-be-a-proper-subset",
+      "selectionOverrides": {"capabilities": ["ROLE_EDGE"], "protocols": ["WG"]},
+      "accepted": true
+    },
+    {
+      "name": "supported-major-not-offered",
+      "offerOverrides": {"protocolVersions": ["2", "3"]},
+      "accepted": false
+    },
+    {
+      "name": "known-capability-not-offered",
+      "selectionOverrides": {"capabilities": ["ROLE_REAL"]},
+      "accepted": false
+    },
+    {
+      "name": "known-traffic-protocol-not-offered",
+      "offerOverrides": {"protocols": ["WG"]},
+      "selectionOverrides": {"protocols": ["WG", "AWG"]},
+      "accepted": false
+    },
+    {
+      "name": "advertised-unknown-token-cannot-be-selected",
+      "selectionOverrides": {"capabilities": ["FUTURE_FIXTURE"]},
+      "accepted": false
+    },
+    {
+      "name": "descriptor-selection-vocabulary-accepts-a-matching-real-offer",
+      "offerOverrides": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]},
+      "selectionOverrides": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]},
+      "accepted": true
+    },
+    {
+      "name": "descriptor-selection-shape-requires-the-base-real-capabilities",
+      "offerOverrides": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]},
+      "selectionOverrides": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]},
+      "accepted": false
+    }
+  ],
+  "cases": [
+    {
+      "name": "common-selected-major-role-and-protocols",
+      "role": "EDGE",
+      "expected": {
+        "protocolVersion": "1",
+        "capabilities": [
+          "ROLE_EDGE",
+          "SCOPED_DESIRED",
+          "APPLIED_ACK",
+          "GENERATION_FENCE"
+        ],
+        "protocols": [
+          "VLESS",
+          "AWG",
+          "WG"
+        ]
+      }
+    },
+    {
+      "name": "unmatched-major-no-legacy-fallback",
+      "role": "EDGE",
+      "offerOverrides": {
+        "protocolVersions": [
+          "2",
+          "3"
+        ]
+      },
+      "expected": {
+        "code": "UNSUPPORTED_PROTOCOL"
+      }
+    },
+    {
+      "name": "wrong-role-no-authority-from-unknown-capability",
+      "role": "REAL",
+      "expected": {
+        "code": "ROLE_CAPABILITY_REQUIRED"
+      }
+    },
+    {
+      "name": "fencing-capability-is-not-optional",
+      "role": "EDGE",
+      "offerOverrides": {
+        "capabilities": [
+          "ROLE_EDGE",
+          "SCOPED_DESIRED",
+          "APPLIED_ACK"
+        ]
+      },
+      "expected": {
+        "code": "ROLE_CAPABILITY_REQUIRED"
+      }
+    },
+    {
+      "name": "traffic-capabilities-must-cover-configured-protocols",
+      "role": "EDGE",
+      "offerOverrides": {
+        "protocols": [
+          "VLESS"
+        ]
+      },
+      "expected": {
+        "code": "ROLE_CAPABILITY_REQUIRED"
+      }
+    },
+    {
+      "name": "neutral-without-traffic-protocols-can-negotiate",
+      "role": null,
+      "offerOverrides": {"capabilities": ["FUTURE_FIXTURE"], "protocols": []},
+      "expected": {"protocolVersion": "1", "capabilities": [], "protocols": []}
+    },
+    {
+      "name": "neutral-negotiation-is-not-assignment",
+      "role": null,
+      "expected": {
+        "protocolVersion": "1",
+        "capabilities": [
+          "ROLE_EDGE",
+          "SCOPED_DESIRED",
+          "APPLIED_ACK",
+          "GENERATION_FENCE"
+        ],
+        "protocols": [
+          "VLESS",
+          "AWG",
+          "WG"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,196 @@
+{
+  "contractVersion": "1.0.0",
+  "operationResponses": {
+    "exchange": {"200": "TelegramExchangeResult", "400": "Error", "401": "Error", "503": "Error"},
+    "accountChoices": {"200": "AccountChoices", "401": "Error", "403": "Error", "503": "Error"},
+    "switchAccount": {"200": "SubscriberSession", "400": "Error", "401": "Error", "403": "Error", "503": "Error"},
+    "adminSwitch": {"200": "AdminSession", "401": "Error", "403": "Error", "503": "Error"},
+    "requestGate": {"200": "RequestGateStatus", "401": "Error", "403": "Error", "503": "Error"},
+    "subscriberMetadata": {"200": "SubscriberMetadata", "401": "Error", "403": "Error", "503": "Error"},
+    "subscriberProfile": {"200": "SubscriberProfile", "400": "Error", "401": "Error", "403": "Error", "503": "Error"},
+    "usersPage": {"200": "UsersPage", "400": "Error", "401": "Error", "403": "Error", "503": "Error"},
+    "requestsPage": {"200": "RequestsPage", "400": "Error", "401": "Error", "403": "Error", "503": "Error"},
+    "readRequestOperation": {"200": "RequestOperationResult", "400": "Error", "401": "Error", "403": "Error", "503": "Error"},
+    "decideRequest": {"200": "RequestOperationResult", "202": "RequestOperationResult", "400": "Error", "401": "Error", "403": "Error", "409": "MutationConflict", "503": "Error"}
+  },
+  "responses": {
+    "subscriber": {"schema": "TelegramExchangeResult", "httpStatus": 200, "body": {
+      "kind": "subscriber", "accountId": "d0000000-0000-4000-8000-000000000001", "expiresAt": "2026-12-24T12:15:00Z"
+    }},
+    "gate": {"schema": "TelegramExchangeResult", "httpStatus": 200, "body": {
+      "kind": "request-gate", "expiresAt": "2026-12-24T12:15:00Z"
+    }},
+    "switched-subscriber": {"schema": "SubscriberSession", "httpStatus": 200, "body": {
+      "kind": "subscriber", "accountId": "d0000000-0000-4000-8000-000000000004", "expiresAt": "2026-12-24T12:15:00Z"
+    }},
+    "central-support": {"schema": "AdminSession", "httpStatus": 200, "body": {
+      "kind": "admin", "scope": "central", "role": "user-support", "expiresAt": "2026-12-24T12:20:00Z"
+    }},
+    "standalone-readonly": {"schema": "AdminSession", "httpStatus": 200, "body": {
+      "kind": "admin", "scope": "standalone", "role": "read-only", "expiresAt": "2026-12-24T12:20:00Z"
+    }},
+    "choices": {"schema": "AccountChoices", "httpStatus": 200, "body": {
+      "selectedAccountId": "d0000000-0000-4000-8000-000000000001",
+      "accountIds": ["d0000000-0000-4000-8000-000000000001", "d0000000-0000-4000-8000-000000000004"]
+    }},
+    "owned-profile": {"schema": "SubscriberProfile", "httpStatus": 200, "body": {
+      "profileId": "d0000000-0000-4000-8000-000000000011", "subscriptionId": "d0000000-0000-4000-8000-000000000002",
+      "chainId": "d0000000-0000-4000-8000-000000000012", "protocol": "VLESS"
+    }},
+    "metadata": {"schema": "SubscriberMetadata", "httpStatus": 200, "body": {
+      "accountId": "d0000000-0000-4000-8000-000000000001", "asOf": "2026-12-24T12:04:00Z", "subscriptions": [
+        {"subscriptionId": "d0000000-0000-4000-8000-000000000002", "state": "ACTIVE", "expiresAt": null,
+          "usage": {"quotaBytes": null},
+          "routes": {"freshness": "FRESH", "availableCount": 1, "publishedCount": 2, "observedAt": "2026-12-24T12:03:00Z"}}
+      ]
+    }},
+    "metadata-finite": {"schema": "SubscriberMetadata", "httpStatus": 200, "body": {
+      "accountId": "d0000000-0000-4000-8000-000000000021", "asOf": "2026-12-24T12:04:00Z", "subscriptions": [
+        {"subscriptionId": "d0000000-0000-4000-8000-000000000005", "state": "ACTIVE", "expiresAt": "2026-12-31T12:00:00Z",
+          "usage": {"quotaBytes": "9007199254740995", "usedBytes": "9007199254740993"},
+          "routes": {"freshness": "STALE", "availableCount": null, "publishedCount": 2, "observedAt": "2026-12-23T12:00:00Z", "reason": "STALE_SNAPSHOT"}}
+      ]
+    }},
+    "metadata-disabled": {"schema": "SubscriberMetadata", "httpStatus": 200, "body": {
+      "accountId": "d0000000-0000-4000-8000-000000000022", "asOf": "2026-12-24T12:04:00Z", "subscriptions": [
+        {"subscriptionId": "d0000000-0000-4000-8000-000000000006", "state": "DISABLED", "expiresAt": null,
+          "usage": {"quotaBytes": "100", "usedBytes": null, "reason": "SOURCE_UNAVAILABLE"},
+          "routes": {"freshness": "UNKNOWN", "availableCount": null, "publishedCount": null, "observedAt": null, "reason": "SOURCE_UNAVAILABLE"}}
+      ]
+    }},
+    "metadata-expired": {"schema": "SubscriberMetadata", "httpStatus": 200, "body": {
+      "accountId": "d0000000-0000-4000-8000-000000000023", "asOf": "2026-12-24T12:04:00Z", "subscriptions": [
+        {"subscriptionId": "d0000000-0000-4000-8000-000000000007", "state": "EXPIRED", "expiresAt": "2026-12-23T12:00:00Z",
+          "usage": {"quotaBytes": "0", "usedBytes": "0"},
+          "routes": {"freshness": "FRESH", "availableCount": 0, "publishedCount": 2, "observedAt": "2026-12-24T12:03:00Z"}}
+      ]
+    }},
+    "metadata-pending": {"schema": "SubscriberMetadata", "httpStatus": 200, "body": {
+      "accountId": "d0000000-0000-4000-8000-000000000024", "asOf": "2026-12-24T12:04:00Z", "subscriptions": [
+        {"subscriptionId": "d0000000-0000-4000-8000-000000000008", "state": "PENDING", "pendingDurationMs": "86400000",
+          "usage": {"quotaBytes": null},
+          "routes": {"freshness": "FRESH", "availableCount": 0, "publishedCount": 0, "observedAt": "2026-12-24T12:03:00Z"}}
+      ]
+    }},
+    "empty-metadata": {"schema": "SubscriberMetadata", "httpStatus": 200, "body": {
+      "accountId": "d0000000-0000-4000-8000-000000000004", "asOf": "2026-12-24T12:04:00Z", "subscriptions": []
+    }},
+    "eligible": {"schema": "RequestGateStatus", "httpStatus": 200, "body": {"status": "eligible"}},
+    "captcha-required": {"schema": "RequestGateStatus", "httpStatus": 200, "body": {"status": "captcha-required"}},
+    "pending": {"schema": "RequestGateStatus", "httpStatus": 200, "body": {"status": "pending"}},
+    "cooldown": {"schema": "RequestGateStatus", "httpStatus": 200, "body": {"status": "cooldown", "retryAt": "2026-12-25T10:00:00Z"}},
+    "blocked": {"schema": "RequestGateStatus", "httpStatus": 200, "body": {"status": "blocked"}},
+    "users-first": {"schema": "UsersPage", "httpStatus": 200, "body": {
+      "items": [{"accountId": "d0000000-0000-4000-8000-000000000001", "subscriptions": [
+        {"subscriptionId": "d0000000-0000-4000-8000-000000000002", "state": "ACTIVE", "expiresAt": null,
+          "usage": {"quotaBytes": null},
+          "routes": {"freshness": "FRESH", "availableCount": 1, "publishedCount": 2, "observedAt": "2026-12-24T12:03:00Z"}}
+      ]}],
+      "nextCursor": "fixture-users-next", "asOf": "2026-12-24T12:05:00Z", "revision": "9007199254740993"
+    }},
+    "users-last": {"schema": "UsersPage", "httpStatus": 200, "body": {
+      "items": [
+        {"accountId": "d0000000-0000-4000-8000-000000000004", "subscriptions": []},
+        {"accountId": "d0000000-0000-4000-8000-000000000021", "subscriptions": [
+          {"subscriptionId": "d0000000-0000-4000-8000-000000000005", "state": "ACTIVE", "expiresAt": "2026-12-31T12:00:00Z",
+            "usage": {"quotaBytes": "9007199254740995", "usedBytes": "9007199254740993"},
+            "routes": {"freshness": "STALE", "availableCount": null, "publishedCount": 2, "observedAt": "2026-12-23T12:00:00Z", "reason": "STALE_SNAPSHOT"}}
+        ]},
+        {"accountId": "d0000000-0000-4000-8000-000000000022", "subscriptions": [
+          {"subscriptionId": "d0000000-0000-4000-8000-000000000006", "state": "DISABLED", "expiresAt": null,
+            "usage": {"quotaBytes": "100", "usedBytes": null, "reason": "SOURCE_UNAVAILABLE"},
+            "routes": {"freshness": "UNKNOWN", "availableCount": null, "publishedCount": null, "observedAt": null, "reason": "SOURCE_UNAVAILABLE"}}
+        ]},
+        {"accountId": "d0000000-0000-4000-8000-000000000023", "subscriptions": [
+          {"subscriptionId": "d0000000-0000-4000-8000-000000000007", "state": "EXPIRED", "expiresAt": "2026-12-23T12:00:00Z",
+            "usage": {"quotaBytes": "0", "usedBytes": "0"},
+            "routes": {"freshness": "FRESH", "availableCount": 0, "publishedCount": 2, "observedAt": "2026-12-24T12:03:00Z"}}
+        ]},
+        {"accountId": "d0000000-0000-4000-8000-000000000024", "subscriptions": [
+          {"subscriptionId": "d0000000-0000-4000-8000-000000000008", "state": "PENDING", "pendingDurationMs": "86400000",
+            "usage": {"quotaBytes": null},
+            "routes": {"freshness": "FRESH", "availableCount": 0, "publishedCount": 0, "observedAt": "2026-12-24T12:03:00Z"}}
+        ]}
+      ],
+      "nextCursor": null, "asOf": "2026-12-24T12:05:00Z", "revision": "9007199254740993"
+    }},
+    "requests-last": {"schema": "RequestsPage", "httpStatus": 200, "body": {
+      "items": [{"requestId": "d0000000-0000-4000-8000-000000000015", "status": "PENDING", "createdAt": "2026-12-24T12:04:00Z"}],
+      "nextCursor": null, "asOf": "2026-12-24T12:05:00Z", "revision": "2"
+    }},
+    "operation-pending": {"schema": "RequestOperationResult", "httpStatus": 202, "body": {
+      "operationId": "d0000000-0000-4000-8000-000000000016", "status": "PENDING", "effect": "PENDING"
+    }},
+    "operation-partial": {"schema": "RequestOperationResult", "httpStatus": 200, "body": {
+      "operationId": "d0000000-0000-4000-8000-000000000016", "status": "FAILED", "effect": "PARTIAL"
+    }},
+    "operation-rejected": {"schema": "RequestOperationResult", "httpStatus": 200, "body": {
+      "operationId": "d0000000-0000-4000-8000-000000000017", "status": "SUCCEEDED", "effect": "COMPLETE"
+    }},
+    "invalid": {"schema": "Error", "httpStatus": 400, "body": {"code": "INVALID_SYNTAX", "message": "Invalid request.", "retryable": false}},
+    "unauthenticated": {"schema": "Error", "httpStatus": 401, "body": {"code": "UNAUTHENTICATED", "message": "Authentication required.", "retryable": false}},
+    "denied": {"schema": "Error", "httpStatus": 403, "body": {"code": "SCOPE_DENIED", "message": "Access denied.", "retryable": false}},
+    "stale": {"schema": "MutationConflict", "httpStatus": 409, "body": {"code": "STALE_REVISION", "message": "The request is stale.", "retryable": false}},
+    "idempotency-conflict": {"schema": "MutationConflict", "httpStatus": 409, "body": {"code": "IDEMPOTENCY_CONFLICT", "message": "The request conflicts with an earlier request.", "retryable": false}},
+    "unavailable": {"schema": "Error", "httpStatus": 503, "body": {"code": "UNAVAILABLE", "message": "Temporarily unavailable.", "retryable": true}}
+  },
+  "outcomes": {
+    "own-metadata": {"operation": "subscriberMetadata", "response": "metadata", "c0": "cabinet-own-account"},
+    "own-metadata-finite": {"operation": "subscriberMetadata", "response": "metadata-finite", "given": "Independent linked account with a finite quota and an absolute UTC deadline."},
+    "own-metadata-disabled": {"operation": "subscriberMetadata", "response": "metadata-disabled", "given": "Independent linked account with disabled subscription and unknown usage/routes."},
+    "own-metadata-expired": {"operation": "subscriberMetadata", "response": "metadata-expired", "given": "Independent linked account with an expired subscription and finite zero quota."},
+    "own-metadata-pending": {"operation": "subscriberMetadata", "response": "metadata-pending", "given": "Independent linked account with deferred first-use expiry and no absolute deadline yet."},
+    "empty-metadata": {"operation": "subscriberMetadata", "response": "empty-metadata", "given": "Linked account without subscriptions, after an authorized switch."},
+    "account-choices": {"operation": "accountChoices", "response": "choices", "given": "Only two current bindings installed by the owner."},
+    "switch-own-account": {"operation": "switchAccount", "body": {"accountId": "d0000000-0000-4000-8000-000000000004"}, "response": "switched-subscriber"},
+    "switch-foreign-account": {"operation": "switchAccount", "body": {"accountId": "d0000000-0000-4000-8000-000000000003"}, "response": "denied"},
+    "own-profile": {"operation": "subscriberProfile", "profileId": "d0000000-0000-4000-8000-000000000011", "response": "owned-profile"},
+    "foreign-profile": {"operation": "subscriberProfile", "profileId": "d0000000-0000-4000-8000-000000000013", "response": "denied", "given": "Real profile in a different account; same chain is not authority."},
+    "central-admin-switch": {"operation": "adminSwitch", "response": "central-support", "given": "Independent current E02 support authorization, checked by the server on explicit admin switch."},
+    "legacy-explicit-standalone": {"operation": "adminSwitch", "response": "standalone-readonly", "given": "Independent standalone authorization with an explicit operator mapping, default read-only."},
+    "legacy-no-central-elevation": {"operation": "adminSwitch", "response": "denied", "given": "Standalone mapping exists, but no independent central grant."},
+    "gate-eligible": {"operation": "requestGate", "response": "eligible"},
+    "gate-captcha-required": {"operation": "requestGate", "response": "captcha-required"},
+    "gate-pending": {"operation": "requestGate", "response": "pending"},
+    "gate-cooldown": {"operation": "requestGate", "response": "cooldown"},
+    "gate-blocked": {"operation": "requestGate", "response": "blocked"},
+    "missing-session": {"operation": "subscriberMetadata", "response": "unauthenticated"},
+    "expired-session": {"operation": "subscriberMetadata", "response": "unauthenticated", "given": "At expiry; account ID matches."},
+    "revoked-session": {"operation": "requestGate", "response": "unauthenticated", "given": "Revoked session; subject matches."},
+    "changed-binding": {"operation": "subscriberMetadata", "response": "unauthenticated", "given": "Previously verified account binding is removed or reassigned."},
+    "gate-subject-now-bound": {"operation": "requestGate", "response": "unauthenticated", "given": "Subject acquired a binding; old gate session is not promoted."},
+    "stale-admin-session": {"operation": "adminSwitch", "response": "unauthenticated", "given": "E02 invalidated the session; UI still shows the old role."},
+    "cross-account": {"operation": "subscriberMetadata", "response": "denied", "c0": "cabinet-cross-account"},
+    "feed-not-cabinet": {"operation": "subscriberMetadata", "response": "denied", "c0": "feed-bearer-not-cabinet-session"},
+    "local-admin-not-central": {"operation": "adminSwitch", "response": "denied", "c0": "local-admin-not-central"},
+    "subscriber-not-admin": {"operation": "adminSwitch", "response": "denied"},
+    "gate-not-subscriber": {"operation": "subscriberMetadata", "response": "denied"},
+    "admin-not-subscriber": {"operation": "subscriberMetadata", "response": "denied", "given": "No separate subscriber session or impersonation."},
+    "gate-cross-subject": {"operation": "requestGate", "response": "denied"},
+    "gate-not-admin": {"operation": "adminSwitch", "response": "denied"},
+    "gate-source-unavailable": {"operation": "requestGate", "response": "unavailable"},
+    "users-page-first": {"operation": "usersPage", "authority": "support-A", "query": {}, "wireVersion": "v1", "cursor": null, "response": "users-first"},
+    "users-page-terminal": {"operation": "usersPage", "authority": "support-A", "query": {}, "wireVersion": "v1", "cursor": "fixture-users-next", "response": "users-last"},
+    "users-page-foreign-cursor": {"operation": "usersPage", "authority": "support-B", "query": {}, "wireVersion": "v1", "cursor": "fixture-users-next", "response": "denied"},
+    "users-page-query-cursor": {"operation": "usersPage", "authority": "support-A", "query": {"state": "DISABLED"}, "wireVersion": "v1", "cursor": "fixture-users-next", "response": "invalid"},
+    "users-page-wire-cursor": {"operation": "usersPage", "authority": "support-A", "query": {}, "wireVersion": "fixture-other-version", "cursor": "fixture-users-next", "response": "invalid"},
+    "finance-not-support-users": {"operation": "usersPage", "authority": "finance-only", "response": "denied"},
+    "requests-page-terminal": {"operation": "requestsPage", "authority": "support-A", "query": {}, "wireVersion": "v1", "cursor": null, "response": "requests-last"},
+    "requests-page-users-cursor": {"operation": "requestsPage", "authority": "support-A", "query": {}, "wireVersion": "v1", "cursor": "fixture-users-next", "response": "invalid"},
+    "request-approve-pending": {"operation": "decideRequest", "authority": "support-A", "request": "approve", "currentETag": "\"fixture-request-2\"", "response": "operation-pending"},
+    "request-approve-replay": {"operation": "decideRequest", "authority": "support-A", "request": "approve", "currentETag": "\"fixture-request-3\"", "response": "operation-pending"},
+    "request-approve-partial": {"operation": "readRequestOperation", "authority": "support-A", "operationId": "d0000000-0000-4000-8000-000000000016", "response": "operation-partial"},
+    "request-reject-complete": {"operation": "decideRequest", "authority": "support-A", "request": "reject-other", "currentETag": "\"fixture-other-request-2\"", "response": "operation-rejected"},
+    "request-stale": {"operation": "decideRequest", "authority": "support-A", "authorizedWrite": true, "request": "fresh-key-stale-revision", "currentETag": "\"fixture-request-3\"", "response": "stale"},
+    "request-idempotency-conflict": {"operation": "decideRequest", "authority": "support-A", "authorizedWrite": true, "request": "replace-approve-with-reject", "currentETag": "\"fixture-request-3\"", "response": "idempotency-conflict"},
+    "request-replay-denied": {"operation": "decideRequest", "authority": "support-B", "authorizedWrite": false, "request": "approve", "response": "denied", "given": "Unauthorized target; deny before replay or revision disclosure."},
+    "request-csrf-denied": {"operation": "decideRequest", "authority": "support-A", "authorizedWrite": false, "request": "approve", "response": "denied", "given": "Missing CSRF/origin proof; no existing operation disclosed."},
+    "request-operation-denied": {"operation": "readRequestOperation", "authority": "support-B", "operationId": "d0000000-0000-4000-8000-000000000016", "response": "denied"}
+  },
+  "decisions": {
+    "approve": {"requestId": "d0000000-0000-4000-8000-000000000015", "headers": {"If-Match": "\"fixture-request-2\"", "Idempotency-Key": "d0000000-0000-4000-8000-000000000020"}, "body": {"decision": "APPROVE"}},
+    "reject-other": {"requestId": "d0000000-0000-4000-8000-000000000018", "headers": {"If-Match": "\"fixture-other-request-2\"", "Idempotency-Key": "d0000000-0000-4000-8000-000000000021"}, "body": {"decision": "REJECT"}},
+    "fresh-key-stale-revision": {"requestId": "d0000000-0000-4000-8000-000000000015", "headers": {"If-Match": "\"fixture-request-2\"", "Idempotency-Key": "d0000000-0000-4000-8000-000000000022"}, "body": {"decision": "APPROVE"}},
+    "replace-approve-with-reject": {"requestId": "d0000000-0000-4000-8000-000000000015", "headers": {"If-Match": "\"fixture-request-2\"", "Idempotency-Key": "d0000000-0000-4000-8000-000000000020"}, "body": {"decision": "REJECT"}}
+  }
+}

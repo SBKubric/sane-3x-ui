@@ -1,0 +1,10 @@
+{
+  "contractVersion": "1.0.0",
+  "schema": "SelectedProtocol",
+  "cases": [
+    {"name":"Selected managed major","wire":"\"1\""},
+    {"name":"Future offer is not an implemented selected version","wire":"\"2\"","reject":"const","path":[]},
+    {"name":"Bundle SemVer is not the selected major","wire":"\"1.0.0\"","reject":"const","path":[]},
+    {"name":"Local mon contract is not the selected major","wire":"3","reject":"const","path":[]}
+  ]
+}

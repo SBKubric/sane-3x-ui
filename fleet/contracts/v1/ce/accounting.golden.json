@@ -1,0 +1,172 @@
+{
+  "contractVersion": "1.0.0",
+  "publicDefs": ["UsageEvent", "UsageBatch", "UsageAck", "UsageTotals", "GrantClaim", "Grant", "GrantClaimResult", "GrantClose", "QuotaSummary", "GrantClaimHeaders", "GrantCloseHeaders", "GrantReceiptHeaders"],
+  "cases": [
+    {
+      "name": "usage-at-client-boundary",
+      "schema": "UsageEvent",
+      "wire": "{\"downBytes\":\"3\",\"localCredentialId\":\"11\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"quotaEpoch\":\"9\",\"seq\":\"9007199254740993\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"upBytes\":\"7\"}",
+      "reject": [
+        {"name": "null-grant-is-not-omission", "keyword": "type", "set": {"grantId": null}},
+        {"name": "no-bearer-in-events", "keyword": "additionalProperties", "set": {"subId": "fixture-bearer"}},
+        {"name": "no-numeric-local-id", "keyword": "type", "set": {"localCredentialId": 11}},
+        {"name": "no-missing-direction", "keyword": "required", "remove": ["downBytes"]},
+        {"name": "event-zero-is-cursor-sentinel-only", "keyword": "not", "set": {"seq": "0"}}
+      ]
+    },
+    {
+      "name": "finite-batch-and-large-cursor",
+      "schema": "UsageBatch",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"events\":[{\"downBytes\":\"3\",\"grantId\":\"ce000000-0000-4000-8000-000000000007\",\"localCredentialId\":\"11\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"quotaEpoch\":\"9\",\"seq\":\"9007199254740993\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"upBytes\":\"7\"},{\"downBytes\":\"0\",\"grantId\":\"ce000000-0000-4000-8000-000000000007\",\"localCredentialId\":\"11\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"quotaEpoch\":\"9\",\"seq\":\"9007199254740994\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"upBytes\":\"0\"}],\"firstSeq\":\"9007199254740993\"}",
+      "reject": [
+        {"name": "batch-cannot-be-empty", "keyword": "minItems", "set": {"events": []}},
+        {"name": "numeric-sequence-loses-precision", "keyword": "type", "set": {"seq": 9007199254740993}, "at": ["events", 0]},
+        {"name": "claim-cannot-supply-chain-scope", "keyword": "additionalProperties", "set": {"chainId": "ce000000-0000-4000-8000-000000000004"}},
+        {"name": "batch-first-seq-not-cursor-sentinel", "keyword": "not", "set": {"firstSeq": "0"}}
+      ]
+    },
+    {
+      "name": "durable-usage-ack",
+      "schema": "UsageAck",
+      "wire": "{\"ackSeq\":\"9007199254740994\",\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\"}",
+      "reject": [
+        {"name": "no-revision-substitution", "keyword": "required", "set": {"revision": "9"}, "remove": ["ackSeq"]}
+      ]
+    },
+    {
+      "name": "zero-is-observed",
+      "schema": "UsageTotals",
+      "wire": "{\"downBytes\":\"0\",\"observedAt\":\"2026-12-24T11:00:00Z\",\"reason\":null,\"upBytes\":\"0\"}",
+      "reject": [
+        {"name": "known-zero-needs-time", "keyword": "type", "set": {"observedAt": null}},
+        {"name": "known-observation-needs-values", "keyword": "type", "set": {"upBytes": null}}
+      ]
+    },
+    {
+      "name": "unknown-is-not-zero",
+      "schema": "UsageTotals",
+      "wire": "{\"downBytes\":null,\"observedAt\":null,\"reason\":\"NOT_OBSERVED\",\"upBytes\":null}",
+      "reject": [
+        {"name": "unknown-needs-reason", "keyword": "type", "set": {"reason": null}},
+        {"name": "no-fabricated-zero", "keyword": "type", "set": {"upBytes": "0"}},
+        {"name": "never-observed-has-no-observation-time", "keyword": "type", "set": {"observedAt": "2026-12-24T11:00:00Z"}}
+      ]
+    },
+    {
+      "name": "finite-claim-request",
+      "schema": "GrantClaim",
+      "wire": "{\"desiredBytes\":\"40\",\"idempotencyKey\":\"ce000000-0000-4000-8000-000000000019\",\"quotaEpoch\":\"9\"}",
+      "reject": [
+        {"name": "claim-positive-amount", "keyword": "not", "set": {"desiredBytes": "0"}},
+        {"name": "no-per-protocol-authority", "keyword": "additionalProperties", "set": {"protocol": "WG"}}
+      ]
+    },
+    {
+      "name": "real-scoped-tranche",
+      "schema": "Grant",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"amount\":\"40\",\"assignmentGeneration\":\"12\",\"assignmentId\":\"ce000000-0000-4000-8000-000000000030\",\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"epoch\":\"9\",\"grantId\":\"ce000000-0000-4000-8000-000000000007\",\"nodeId\":\"ce000000-0000-4000-8000-000000000005\",\"notAfter\":\"2026-12-24T12:00:00Z\",\"notBefore\":\"2026-12-24T11:00:00Z\",\"revision\":\"2\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"used\":\"10\"}",
+      "reject": [
+        {"name": "grant-is-not-unlimited", "keyword": "type", "set": {"amount": null}},
+        {"name": "grant-positive-amount", "keyword": "not", "set": {"amount": "0"}},
+        {"name": "grant-needs-incarnation", "keyword": "required", "remove": ["agentIncarnation"]},
+        {"name": "grant-requires-issuing-assignment", "keyword": "required", "remove": ["assignmentId"]}
+      ]
+    },
+    {
+      "name": "new-tranche-result",
+      "schema": "GrantClaimResult",
+      "wire": "{\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\",\"amount\":\"40\",\"assignmentGeneration\":\"12\",\"assignmentId\":\"ce000000-0000-4000-8000-000000000030\",\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"epoch\":\"9\",\"grantId\":\"ce000000-0000-4000-8000-000000000007\",\"nodeId\":\"ce000000-0000-4000-8000-000000000005\",\"notAfter\":\"2026-12-24T12:00:00Z\",\"notBefore\":\"2026-12-24T11:00:00Z\",\"revision\":\"2\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\",\"used\":\"0\"}",
+      "reject": [
+        {"name": "claim-cannot-return-anonymous-grant", "keyword": "oneOf", "remove": ["nodeId"]},
+        {"name": "claim-receipt-is-not-live-debit-counter", "keyword": "oneOf", "set": {"used": "10"}}
+      ]
+    },
+    {
+      "name": "reserved-pending-mints-nothing",
+      "schema": "GrantClaimResult",
+      "wire": "{\"status\":\"RESERVED_PENDING\"}",
+      "reject": [
+        {"name": "pending-is-not-grant", "keyword": "oneOf", "set": {"grantId": "ce000000-0000-4000-8000-000000000007"}}
+      ]
+    },
+    {
+      "name": "close-with-final-cursor-and-proof",
+      "schema": "GrantClose",
+      "wire": "{\"fenceProof\":\"fixture-stop-evidence-7\",\"finalConsumedBytes\":\"10\",\"finalCursor\":\"9007199254740994\"}",
+      "reject": [
+        {"name": "clean-close-needs-fencing", "keyword": "required", "remove": ["fenceProof"]},
+        {"name": "mere-claim-of-fencing", "keyword": "type", "set": {"fenceProof": true}},
+        {"name": "clean-close-needs-cursor", "keyword": "required", "remove": ["finalCursor"]}
+      ]
+    },
+    {
+      "name": "accounting-totals-are-logical-not-per-protocol",
+      "schema": "QuotaSummary",
+      "wire": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"availableBytes\":\"10\",\"quarantinedBytes\":\"20\",\"quotaBytes\":\"100\",\"quotaEpoch\":\"9\",\"reservationsByReal\":[{\"chainId\":\"ce000000-0000-4000-8000-000000000004\",\"nodeId\":\"ce000000-0000-4000-8000-000000000005\",\"quarantinedBytes\":\"0\",\"reservedBytes\":\"30\"},{\"chainId\":\"ce000000-0000-4000-8000-000000000014\",\"nodeId\":\"ce000000-0000-4000-8000-000000000015\",\"quarantinedBytes\":\"20\",\"reservedBytes\":\"20\"}],\"reservedBytes\":\"50\",\"revision\":\"22\",\"spentBytes\":\"20\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {"name": "no-implicit-null-finite-availability", "keyword": "type", "set": {"availableBytes": null}},
+        {"name": "no-global-rate-budget", "keyword": "additionalProperties", "set": {"speedBps": "1000000"}}
+      ]
+    },
+    {
+      "name": "unlimited-no-reservations",
+      "schema": "QuotaSummary",
+      "wire": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"availableBytes\":null,\"quarantinedBytes\":\"0\",\"quotaBytes\":null,\"quotaEpoch\":\"9\",\"reservationsByReal\":[],\"reservedBytes\":\"0\",\"revision\":\"22\",\"spentBytes\":\"20\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {"name": "unlimited-does-not-issue-or-carry-current-grants", "keyword": "const", "set": {"reservedBytes": "1"}}
+      ]
+    },
+    {
+      "name": "quota-zero-not-unlimited",
+      "schema": "QuotaSummary",
+      "wire": "{\"asOf\":\"2026-12-24T11:00:00Z\",\"availableBytes\":\"0\",\"quarantinedBytes\":\"0\",\"quotaBytes\":\"0\",\"quotaEpoch\":\"9\",\"reservationsByReal\":[],\"reservedBytes\":\"0\",\"revision\":\"22\",\"spentBytes\":\"0\",\"subscriptionId\":\"ce000000-0000-4000-8000-000000000002\"}",
+      "reject": [
+        {"name": "zero-must-be-string", "keyword": "type", "set": {"availableBytes": 0}}
+      ]
+    },
+    {
+      "name": "stale-observation-keeps-trusted-time",
+      "schema": "UsageTotals",
+      "wire": "{\"downBytes\":null,\"observedAt\":\"2026-12-24T11:00:00Z\",\"reason\":\"STALE\",\"upBytes\":null}",
+      "reject": [
+        {"name": "stale-is-not-never-observed", "keyword": "type", "set": {"observedAt": null}},
+        {"name": "stale-is-not-valid-zero", "keyword": "type", "set": {"upBytes": "0"}}
+      ]
+    },
+    {
+      "name": "claim-create-headers",
+      "schema": "GrantClaimHeaders",
+      "wire": "{\"Idempotency-Key\":\"ce000000-0000-4000-8000-000000000019\"}",
+      "reject": [
+        {"name": "claim-no-if-match", "keyword": "additionalProperties", "set": {"If-Match": "\"grant-r2\""}},
+        {"name": "claim-required-key", "keyword": "required", "remove": ["Idempotency-Key"]}
+      ]
+    },
+    {
+      "name": "close-guarded-headers",
+      "schema": "GrantCloseHeaders",
+      "wire": "{\"Idempotency-Key\":\"ce000000-0000-4000-8000-000000000019\",\"If-Match\":\"\\\"grant-r2\\\"\"}",
+      "reject": [
+        {"name": "close-needs-if-match", "keyword": "required", "remove": ["If-Match"]},
+        {"name": "close-no-weak-validator", "keyword": "pattern", "set": {"If-Match": "W/\"grant-r2\""}}
+      ]
+    },
+    {
+      "name": "issued-grant-etag",
+      "schema": "GrantReceiptHeaders",
+      "wire": "{\"ETag\":\"\\\"grant-r2\\\"\"}",
+      "reject": [
+        {"name": "receipt-needs-close-etag", "keyword": "required", "remove": ["ETag"]},
+        {"name": "receipt-guard-is-not-bare-revision", "keyword": "pattern", "set": {"ETag": "2"}}
+      ]
+    },
+    {
+      "name": "cursor-zero-no-events",
+      "schema": "UsageAck",
+      "wire": "{\"ackSeq\":\"0\",\"agentIncarnation\":\"ce000000-0000-4000-8000-000000000006\"}",
+      "reject": [
+        {"name": "cursor-not-number", "keyword": "type", "set": {"ackSeq": 0}}
+      ]
+    }
+  ]
+}

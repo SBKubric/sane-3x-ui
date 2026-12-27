@@ -1,0 +1,351 @@
+{
+  "contractVersion": "1.0.0",
+  "assignments": [
+    {
+      "assignmentId": "c7000000-0000-4000-8000-000000000111",
+      "nodeId": "c7000000-0000-4000-8000-000000000011",
+      "chainId": "c7000000-0000-4000-8000-000000000001",
+      "generation": "1",
+      "role": "REAL",
+      "activation": null,
+      "position": null,
+      "nextHop": null,
+      "status": "VERIFIED",
+      "localHopId": null
+    },
+    {
+      "assignmentId": "c7000000-0000-4000-8000-000000000112",
+      "nodeId": "c7000000-0000-4000-8000-000000000012",
+      "chainId": "c7000000-0000-4000-8000-000000000001",
+      "generation": "1",
+      "role": "BRIDGE",
+      "activation": null,
+      "position": 0,
+      "nextHop": "c7000000-0000-4000-8000-000000000013",
+      "status": "VERIFIED",
+      "localHopId": null
+    },
+    {
+      "assignmentId": "c7000000-0000-4000-8000-000000000113",
+      "nodeId": "c7000000-0000-4000-8000-000000000013",
+      "chainId": "c7000000-0000-4000-8000-000000000001",
+      "generation": "1",
+      "role": "BRIDGE",
+      "activation": null,
+      "position": 1,
+      "nextHop": "c7000000-0000-4000-8000-000000000011",
+      "status": "VERIFIED",
+      "localHopId": null
+    },
+    {
+      "assignmentId": "c7000000-0000-4000-8000-000000000114",
+      "nodeId": "c7000000-0000-4000-8000-000000000014",
+      "chainId": "c7000000-0000-4000-8000-000000000001",
+      "generation": "1",
+      "role": "EDGE",
+      "activation": "ACTIVE",
+      "position": null,
+      "nextHop": "c7000000-0000-4000-8000-000000000012",
+      "status": "VERIFIED",
+      "localHopId": null
+    },
+    {
+      "assignmentId": "c7000000-0000-4000-8000-000000000115",
+      "nodeId": "c7000000-0000-4000-8000-000000000015",
+      "chainId": "c7000000-0000-4000-8000-000000000001",
+      "generation": "1",
+      "role": "EDGE",
+      "activation": "STANDBY",
+      "position": null,
+      "nextHop": "c7000000-0000-4000-8000-000000000012",
+      "status": "VERIFIED",
+      "localHopId": null
+    }
+  ],
+  "cases": [
+    {
+      "name": "pending-slot-can-be-in-draft-but-cannot-apply",
+      "pendingNode": "pending-approval-redacted",
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "canonical-edge-to-real-order",
+      "expected": {
+        "activePath": [
+          "c7000000-0000-4000-8000-000000000014",
+          "c7000000-0000-4000-8000-000000000012",
+          "c7000000-0000-4000-8000-000000000013",
+          "c7000000-0000-4000-8000-000000000011"
+        ],
+        "standbyPaths": [
+          [
+            "c7000000-0000-4000-8000-000000000015",
+            "c7000000-0000-4000-8000-000000000012",
+            "c7000000-0000-4000-8000-000000000013",
+            "c7000000-0000-4000-8000-000000000011"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "cross-role-overlap",
+      "desiredOverrides": {
+        "activeEdgeNodeId": "c7000000-0000-4000-8000-000000000012"
+      },
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "standby-cannot-also-be-active",
+      "desiredOverrides": {
+        "standbyEdgeNodeIds": [
+          "c7000000-0000-4000-8000-000000000014"
+        ]
+      },
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "no-new-chain-without-bridge",
+      "desiredOverrides": {
+        "bridgeNodeIds": []
+      },
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "last-active-edge-cannot-be-cleared",
+      "desiredOverrides": {
+        "activeEdgeNodeId": null
+      },
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "undeclared-node",
+      "unknownNode": "c7000000-0000-4000-8000-000000000012",
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "cross-chain-bridge-membership",
+      "assignmentOverrides": [
+        {
+          "nodeId": "c7000000-0000-4000-8000-000000000013",
+          "fields": {
+            "chainId": "c7000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "foreign-next-hop",
+      "assignmentOverrides": [
+        {
+          "nodeId": "c7000000-0000-4000-8000-000000000013",
+          "fields": {
+            "nextHop": "c7000000-0000-4000-8000-000000000034"
+          }
+        }
+      ],
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "cycle",
+      "assignmentOverrides": [
+        {
+          "nodeId": "c7000000-0000-4000-8000-000000000013",
+          "fields": {
+            "nextHop": "c7000000-0000-4000-8000-000000000012"
+          }
+        }
+      ],
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "same-node-with-two-assignments",
+      "extraAssignment": {
+        "assignmentId": "c7000000-0000-4000-8000-000000000201",
+        "nodeId": "c7000000-0000-4000-8000-000000000011",
+        "chainId": "c7000000-0000-4000-8000-000000000001",
+        "generation": "1",
+        "role": "REAL",
+        "activation": null,
+        "position": null,
+        "nextHop": null,
+        "status": "VERIFIED",
+        "localHopId": null
+      },
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "second-real",
+      "extraAssignment": {
+        "assignmentId": "c7000000-0000-4000-8000-000000000199",
+        "nodeId": "c7000000-0000-4000-8000-000000000099",
+        "chainId": "c7000000-0000-4000-8000-000000000001",
+        "generation": "1",
+        "role": "REAL",
+        "activation": null,
+        "position": null,
+        "nextHop": null,
+        "status": "VERIFIED",
+        "localHopId": null
+      },
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "wrong-bridge-position",
+      "assignmentOverrides": [
+        {
+          "nodeId": "c7000000-0000-4000-8000-000000000013",
+          "fields": {
+            "position": 0
+          }
+        }
+      ],
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "missing-role-assignment",
+      "omitNode": "c7000000-0000-4000-8000-000000000013",
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "same-physical-node-effective-in-two-chains",
+      "otherAssignment": {
+        "assignmentId": "c7000000-0000-4000-8000-000000000223",
+        "nodeId": "c7000000-0000-4000-8000-000000000013",
+        "chainId": "c7000000-0000-4000-8000-000000000002",
+        "generation": "1",
+        "role": "BRIDGE",
+        "activation": null,
+        "position": 1,
+        "nextHop": "c7000000-0000-4000-8000-000000000011",
+        "status": "ACTIVE",
+        "localHopId": null
+      },
+      "otherEffective": true,
+      "expected": {
+        "code": "INVALID_GRAPH"
+      }
+    },
+    {
+      "name": "reservation-does-not-become-effective",
+      "otherAssignment": {
+        "assignmentId": "c7000000-0000-4000-8000-000000000223",
+        "nodeId": "c7000000-0000-4000-8000-000000000013",
+        "chainId": "c7000000-0000-4000-8000-000000000002",
+        "generation": "1",
+        "role": "BRIDGE",
+        "activation": null,
+        "position": 1,
+        "nextHop": "c7000000-0000-4000-8000-000000000011",
+        "status": "RESERVED",
+        "localHopId": null
+      },
+      "otherEffective": false,
+      "expected": {
+        "activePath": [
+          "c7000000-0000-4000-8000-000000000014",
+          "c7000000-0000-4000-8000-000000000012",
+          "c7000000-0000-4000-8000-000000000013",
+          "c7000000-0000-4000-8000-000000000011"
+        ],
+        "standbyPaths": [
+          [
+            "c7000000-0000-4000-8000-000000000015",
+            "c7000000-0000-4000-8000-000000000012",
+            "c7000000-0000-4000-8000-000000000013",
+            "c7000000-0000-4000-8000-000000000011"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "legacy-no-bridge-edge-preserved",
+      "chain": "legacy-no-edge-or-inner-preserved",
+      "desiredOverrides": {
+        "activeEdgeNodeId": "c7000000-0000-4000-8000-000000000014"
+      },
+      "omitNodes": [
+        "c7000000-0000-4000-8000-000000000012",
+        "c7000000-0000-4000-8000-000000000013",
+        "c7000000-0000-4000-8000-000000000015"
+      ],
+      "assignmentOverrides": [
+        {
+          "nodeId": "c7000000-0000-4000-8000-000000000014",
+          "fields": {
+            "nextHop": "c7000000-0000-4000-8000-000000000011"
+          }
+        }
+      ],
+      "expected": {
+        "activePath": [
+          "c7000000-0000-4000-8000-000000000014",
+          "c7000000-0000-4000-8000-000000000011"
+        ],
+        "standbyPaths": []
+      }
+    },
+    {
+      "name": "legacy-no-edge-inner-preserved",
+      "chain": "legacy-no-edge-or-inner-preserved",
+      "desiredOverrides": {
+        "bridgeNodeIds": [
+          "c7000000-0000-4000-8000-000000000012",
+          "c7000000-0000-4000-8000-000000000013"
+        ]
+      },
+      "omitNodes": [
+        "c7000000-0000-4000-8000-000000000014",
+        "c7000000-0000-4000-8000-000000000015"
+      ],
+      "expected": {
+        "activePath": [
+          "c7000000-0000-4000-8000-000000000012",
+          "c7000000-0000-4000-8000-000000000013",
+          "c7000000-0000-4000-8000-000000000011"
+        ],
+        "standbyPaths": []
+      }
+    },
+    {
+      "name": "legacy-direct-preserved",
+      "chain": "legacy-no-edge-or-inner-preserved",
+      "omitNodes": [
+        "c7000000-0000-4000-8000-000000000012",
+        "c7000000-0000-4000-8000-000000000013",
+        "c7000000-0000-4000-8000-000000000014",
+        "c7000000-0000-4000-8000-000000000015"
+      ],
+      "expected": {
+        "activePath": [
+          "c7000000-0000-4000-8000-000000000011"
+        ],
+        "standbyPaths": []
+      }
+    }
+  ]
+}

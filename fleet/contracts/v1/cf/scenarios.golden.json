@@ -1,0 +1,523 @@
+{
+  "contractVersion": "1.0.0",
+  "configBindings": {
+    "cf000000-0000-4000-8000-000000000021": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000003",
+        "profileId": "cf000000-0000-4000-8000-000000000007",
+        "protocol": "VLESS",
+        "role": "DEFAULT",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000071",
+        "assignmentId": "cf000000-0000-4000-8000-000000000041",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+        "operationId": "cf000000-0000-4000-8000-000000000061",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000022": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000004",
+        "profileId": "cf000000-0000-4000-8000-000000000008",
+        "protocol": "VLESS",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000072",
+        "assignmentId": "cf000000-0000-4000-8000-000000000042",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000052",
+        "operationId": "cf000000-0000-4000-8000-000000000062",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000023": {
+      "scope": {
+        "chainId": "ce000000-0000-4000-8000-000000000004",
+        "profileId": "ce000000-0000-4000-8000-000000000008",
+        "protocol": "AWG",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "ce000000-0000-4000-8000-000000000005",
+        "assignmentId": "ce000000-0000-4000-8000-000000000030",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+        "operationId": "ce000000-0000-4000-8000-000000000031",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000024": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000004",
+        "profileId": "cf000000-0000-4000-8000-000000000010",
+        "protocol": "WG",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000074",
+        "assignmentId": "cf000000-0000-4000-8000-000000000044",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000054",
+        "operationId": "cf000000-0000-4000-8000-000000000064",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000082": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000003",
+        "profileId": "cf000000-0000-4000-8000-000000000007",
+        "protocol": "VLESS",
+        "role": "DEFAULT",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000071",
+        "assignmentId": "cf000000-0000-4000-8000-000000000041",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+        "operationId": "cf000000-0000-4000-8000-000000000061",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "0",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000083": {
+      "scope": {
+        "chainId": "ce000000-0000-4000-8000-000000000004",
+        "profileId": "ce000000-0000-4000-8000-000000000008",
+        "protocol": "AWG",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "ce000000-0000-4000-8000-000000000005",
+        "assignmentId": "ce000000-0000-4000-8000-000000000030",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+        "operationId": "cf000000-0000-4000-8000-000000000096",
+        "desiredRevision": "21",
+        "documentRevision": "17",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "10"
+      }
+    },
+    "cf000000-0000-4000-8000-000000000091": {
+      "scope": {
+        "chainId": "cf000000-0000-4000-8000-000000000003",
+        "profileId": "cf000000-0000-4000-8000-000000000098",
+        "protocol": "VLESS",
+        "role": "DEFAULT",
+        "subscriptionId": "cf000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "cf000000-0000-4000-8000-000000000071",
+        "assignmentId": "cf000000-0000-4000-8000-000000000041",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "cf000000-0000-4000-8000-000000000051",
+        "operationId": "cf000000-0000-4000-8000-000000000097",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      }
+    }
+  },
+  "ack": {
+    "operationTargets": {
+      "ce000000-0000-4000-8000-000000000031": {"assignmentId": "ce000000-0000-4000-8000-000000000030", "scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "ce000000-0000-4000-8000-000000000008", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}},
+      "cf000000-0000-4000-8000-000000000094": {"assignmentId": "ce000000-0000-4000-8000-000000000030", "scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000092", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "cf000000-0000-4000-8000-000000000002"}},
+      "cf000000-0000-4000-8000-000000000095": {"assignmentId": "ce000000-0000-4000-8000-000000000030", "scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000090", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}},
+      "cf000000-0000-4000-8000-000000000096": {"assignmentId": "ce000000-0000-4000-8000-000000000030", "scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "ce000000-0000-4000-8000-000000000008", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}}
+    },
+    "issued": {
+      "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+      "appliedGeneration": "12",
+      "appliedProfileGeneration": "1",
+      "chainId": "ce000000-0000-4000-8000-000000000004",
+      "desiredGeneration": "12",
+      "desiredProfileGeneration": "1",
+      "desiredRevision": "21",
+      "documentRevision": "18",
+      "effectiveAccess": "ALLOW",
+      "operationId": "ce000000-0000-4000-8000-000000000031",
+      "profileId": "ce000000-0000-4000-8000-000000000008",
+      "scopeId": "ce000000-0000-4000-8000-000000000030",
+      "subscriptionId": "ce000000-0000-4000-8000-000000000002",
+      "topologyRevision": "2"
+    },
+    "issuedRevocationRevision": "11",
+    "entitlement": {
+      "disableReasons": [],
+      "enabled": true,
+      "entitlementRevision": "8",
+      "expiresAt": null,
+      "quotaBytes": null,
+      "quotaEpoch": "9",
+      "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+    },
+    "issuedAt": "2026-12-24T10:59:59Z",
+    "ackValidUntil": "2026-12-24T11:30:00Z",
+    "current": {
+      "scope": {
+        "chainId": "ce000000-0000-4000-8000-000000000004",
+        "profileId": "ce000000-0000-4000-8000-000000000008",
+        "protocol": "AWG",
+        "role": "ROUTE",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      },
+      "fence": {
+        "nodeId": "ce000000-0000-4000-8000-000000000005",
+        "assignmentId": "ce000000-0000-4000-8000-000000000030",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "ce000000-0000-4000-8000-000000000006",
+        "operationId": "ce000000-0000-4000-8000-000000000031",
+        "desiredRevision": "21",
+        "documentRevision": "18",
+        "topologyRevision": "2",
+        "profileGeneration": "1",
+        "entitlementRevision": "8",
+        "revocationRevision": "11"
+      },
+      "configRef": "cf000000-0000-4000-8000-000000000023",
+      "kind": "PROFILE",
+      "access": "ALLOW"
+    },
+    "path": {
+      "ingress": "VERIFIED_PUBLIC_EDGE",
+      "effectiveRevision": "2",
+      "publishedRevision": "2",
+      "publicEntryRef": "cf000000-0000-4000-8000-000000000034",
+      "probe": {
+        "ack": {"scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "ce000000-0000-4000-8000-000000000008", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "ce000000-0000-4000-8000-000000000005", "assignmentId": "ce000000-0000-4000-8000-000000000030", "assignmentGeneration": "12", "agentIncarnation": "ce000000-0000-4000-8000-000000000006", "operationId": "ce000000-0000-4000-8000-000000000031", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000023", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-runtime-digest"},
+        "publicEntryRef": "cf000000-0000-4000-8000-000000000034",
+        "publishedRevision": "2",
+        "observedAt": "2026-12-24T11:01:00Z",
+        "validUntil": "2026-12-24T11:50:00Z"
+      }
+    },
+    "context": {
+      "authenticated": true,
+      "assignment": {
+        "status": "ASSIGNED",
+        "role": "REAL",
+        "nodeId": "ce000000-0000-4000-8000-000000000005",
+        "chainId": "ce000000-0000-4000-8000-000000000004",
+        "assignmentId": "ce000000-0000-4000-8000-000000000030",
+        "assignmentGeneration": "12",
+        "agentIncarnation": "ce000000-0000-4000-8000-000000000006"
+      },
+      "localOutcomeVerified": true,
+      "now": "2026-12-24T11:10:00Z"
+    },
+    "ctCase": "assigned-real-offered-supported-and-explicitly-enabled",
+    "ctHandoffCases": [
+      {"ctCase": "assigned-real-offered-supported-and-explicitly-enabled", "expect": {"bare": "ACK_ONLY", "extended": "PUBLICATION_ELIGIBLE"}},
+      {"ctCase": "assigned-real-without-offer-keeps-base-selection", "expect": {"bare": "ACK_ONLY", "extended": "INVALID_SYNTAX"}},
+      {"ctCase": "assigned-real-without-opt-in-keeps-base-selection", "expect": {"bare": "ACK_ONLY", "extended": "INVALID_SYNTAX"}},
+      {"ctCase": "assigned-real-opted-in-but-server-does-not-support-it", "expect": {"bare": "ACK_ONLY", "extended": "INVALID_SYNTAX"}},
+      {"ctCase": "pending-planned-real-is-not-assigned", "assignmentSet": {"status": "PENDING_APPROVAL"}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"ctCase": "unassigned-real-candidate-is-not-assigned", "assignmentSet": {"status": "UNASSIGNED"}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"ctCase": "missing-assignment-state-does-not-authorize-descriptor", "assignmentSet": {"status": null}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"ctCase": "assigned-edge-cannot-negotiate-even-if-it-also-offers-real-support", "assignmentSet": {"role": "EDGE"}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"ctCase": "assigned-bridge-cannot-negotiate-even-if-it-also-offers-real-support", "assignmentSet": {"role": "BRIDGE"}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"ctCase": "descriptor-cannot-negotiate-an-unsupported-major", "expect": {"bare": "UNSUPPORTED_PROTOCOL", "extended": "UNSUPPORTED_PROTOCOL"}},
+      {"ctCase": "descriptor-cannot-replace-required-generation-fence-capability", "expect": {"bare": "ROLE_CAPABILITY_REQUIRED", "extended": "ROLE_CAPABILITY_REQUIRED"}}
+    ],
+    "ctHandoffRejections": [
+      {"name": "edge-producer-decision-is-not-authority-for-current-real", "ctCase": "assigned-edge-cannot-negotiate-even-if-it-also-offers-real-support", "selectionMatchesOffer": true, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "bridge-producer-decision-is-not-authority-for-current-real", "ctCase": "assigned-bridge-cannot-negotiate-even-if-it-also-offers-real-support", "selectionMatchesOffer": true, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "pending-producer-decision-is-not-authority-for-current-real", "ctCase": "pending-planned-real-is-not-assigned", "selectionMatchesOffer": true, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "unassigned-producer-decision-is-not-authority-for-current-real", "ctCase": "unassigned-real-candidate-is-not-assigned", "selectionMatchesOffer": true, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "missing-producer-status-is-not-authority-for-current-real", "ctCase": "missing-assignment-state-does-not-authorize-descriptor", "selectionMatchesOffer": true, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "lost-current-assignment-despite-historical-issued-operation-and-negotiation", "state": {"context": {"assignment": null}}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "replayed-descriptor-selection-cannot-authorize-pending-real", "state": {"context": {"assignment": {"status": "PENDING_APPROVAL"}}}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "current-assignment-id-no-longer-matches-retained-evidence", "state": {"context": {"assignment": {"assignmentId": "cf000000-0000-4000-8000-000000000030"}}}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "current-assignment-generation-advanced-after-issuance", "selectionBoundToCurrent": true, "state": {"context": {"assignment": {"assignmentGeneration": "13"}}}, "expect": {"bare": "STALE_REVISION", "extended": "STALE_REVISION"}},
+      {"name": "current-incarnation-changed-after-issuance", "selectionBoundToCurrent": true, "state": {"context": {"assignment": {"agentIncarnation": "cf000000-0000-4000-8000-000000000006"}}}, "expect": {"bare": "STALE_REVISION", "extended": "STALE_REVISION"}},
+      {"name": "valid-selection-from-old-assignment-binding-cannot-be-reused", "producerAssignmentSet": {"assignmentGeneration": "11"}, "selectionMatchesOffer": true, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "descriptor-token-alone-is-not-a-complete-ct-selection", "handoffSet": {"selection": {"capabilities": ["PROFILE_DESCRIPTOR_V1"]}}, "selectionMatchesOffer": false, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "shape-valid-coerced-opt-in-is-not-the-trusted-ct-decision", "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "handoffSet": {"selection": {"capabilities": ["ROLE_REAL", "SCOPED_DESIRED", "APPLIED_ACK", "GENERATION_FENCE", "PROFILE_DESCRIPTOR_V1"]}}, "selectionMatchesOffer": true, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}},
+      {"name": "missing-stored-selection-is-not-successful-base-negotiation", "handoffSet": {"selection": null}, "expect": {"bare": "SCOPE_DENIED", "extended": "SCOPE_DENIED"}}
+    ],
+    "cases": [
+      {"name": "scoped-current-allow-with-path-proof", "expect": "PUBLICATION_ELIGIBLE"},
+      {"name": "no-descriptor-only-profile-ack", "noDescriptor": true, "expect": "ACK_ONLY"},
+      {"name": "local-apply-is-not-path-proof", "state": {"path": {"probe": null}}, "expect": "ACCEPT_ACK_ONLY"},
+      {"name": "superseding-tombstone-invalidates-issued-allow", "state": {"current": {"kind": "TOMBSTONE", "fence": {"revocationRevision": "12"}}}, "expect": "STALE_REVISION"},
+      {"name": "ce-entitlement-no-longer-eligible", "state": {"entitlement": {"quotaBytes": "7", "disableReasons": ["QUOTA_EXHAUSTED"]}}, "expect": "CONFLICT"},
+      {"name": "unauthenticated-before-stale", "state": {"context": {"authenticated": false}}, "ack": {"topologyRevision": "1"}, "expect": "UNAUTHENTICATED"},
+      {"name": "wrong-node-or-role-before-stale", "state": {"context": {"assignment": {"role": "BRIDGE"}}}, "ack": {"desiredRevision": "20"}, "expect": "SCOPE_DENIED"},
+      {"name": "foreign-chain-same-revision", "ack": {"chainId": "cf000000-0000-4000-8000-000000000004"}, "expect": "SCOPE_DENIED"},
+      {"name": "foreign-assignment-same-generation", "ack": {"scopeId": "cf000000-0000-4000-8000-000000000030"}, "expect": "SCOPE_DENIED"},
+      {"name": "unknown-operation-has-no-authorized-target", "ack": {"operationId": "cf000000-0000-4000-8000-000000000093"}, "expect": "SCOPE_DENIED"},
+      {"name": "extended-foreign-subscription-operation-before-stale-document", "ack": {"operationId": "cf000000-0000-4000-8000-000000000094", "documentRevision": "17"}, "expect": "SCOPE_DENIED"},
+      {"name": "bare-foreign-subscription-operation-before-stale-document", "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "noDescriptor": true, "ack": {"operationId": "cf000000-0000-4000-8000-000000000094", "documentRevision": "17"}, "expect": "SCOPE_DENIED"},
+      {"name": "extended-foreign-profile-operation-before-stale-document", "ack": {"operationId": "cf000000-0000-4000-8000-000000000095", "documentRevision": "17"}, "expect": "SCOPE_DENIED"},
+      {"name": "bare-foreign-profile-operation-even-with-current-body-fence", "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "noDescriptor": true, "ack": {"operationId": "cf000000-0000-4000-8000-000000000095"}, "expect": "SCOPE_DENIED"},
+      {"name": "extended-same-profile-superseded-operation-is-stale", "ack": {"operationId": "cf000000-0000-4000-8000-000000000096"}, "expect": "STALE_REVISION"},
+      {"name": "bare-same-profile-superseded-operation-is-stale", "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "noDescriptor": true, "ack": {"operationId": "cf000000-0000-4000-8000-000000000096"}, "expect": "STALE_REVISION"},
+      {"name": "foreign-subscription-in-descriptor", "ack": {"profileDescriptor": {"scope": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}}}, "expect": "SCOPE_DENIED"},
+      {"name": "wrong-role-in-descriptor", "ack": {"profileDescriptor": {"scope": {"role": "DEFAULT"}}}, "expect": "SCOPE_DENIED"},
+      {"name": "wrong-protocol-in-descriptor", "ack": {"profileDescriptor": {"scope": {"protocol": "WG"}}}, "expect": "SCOPE_DENIED"},
+      {"name": "stale-incarnation", "ack": {"agentIncarnation": "cf000000-0000-4000-8000-000000000006"}, "expect": "STALE_REVISION"},
+      {"name": "stale-issued-desired-revision", "ack": {"desiredRevision": "20"}, "expect": "STALE_REVISION"},
+      {"name": "stale-document-revision", "ack": {"documentRevision": "17"}, "expect": "STALE_REVISION"},
+      {"name": "stale-topology-revision", "ack": {"topologyRevision": "1"}, "expect": "STALE_REVISION"},
+      {"name": "stale-assignment-generation", "ack": {"appliedGeneration": "11"}, "expect": "STALE_REVISION"},
+      {"name": "wrong-profile-generation", "ack": {"appliedProfileGeneration": "12"}, "expect": "STALE_REVISION"},
+      {"name": "bound-config-from-other-scope-denied", "ack": {"profileDescriptor": {"configRef": "cf000000-0000-4000-8000-000000000091"}}, "expect": "SCOPE_DENIED"},
+      {"name": "foreign-config-scope-before-stale-document", "ack": {"profileDescriptor": {"configRef": "cf000000-0000-4000-8000-000000000091"}, "documentRevision": "17"}, "expect": "SCOPE_DENIED"},
+      {"name": "foreign-config-scope-before-stale-issued-assignment-generation", "state": {"context": {"assignment": {"assignmentGeneration": "13"}}}, "ack": {"profileDescriptor": {"configRef": "cf000000-0000-4000-8000-000000000091"}}, "expect": "SCOPE_DENIED"},
+      {"name": "unknown-config-scope-before-stale-document", "ack": {"profileDescriptor": {"configRef": "cf000000-0000-4000-8000-000000000099"}, "documentRevision": "17"}, "expect": "SCOPE_DENIED"},
+      {"name": "old-config-within-scope-and-stale-document-remains-stale", "ack": {"profileDescriptor": {"configRef": "cf000000-0000-4000-8000-000000000083"}, "documentRevision": "17"}, "expect": "STALE_REVISION"},
+      {"name": "no-selection-by-shape", "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "expect": "INVALID_SYNTAX"},
+      {"name": "base-only-descriptor-free-ack-still-checks-document", "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "ack": {"documentRevision": "17"}, "noDescriptor": true, "expect": "STALE_REVISION"},
+      {"name": "descriptor-ref-swapped-with-another-profile", "ack": {"profileDescriptor": {"scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "ce000000-0000-4000-8000-000000000008", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "configRef": "cf000000-0000-4000-8000-000000000022"}}, "expect": "SCOPE_DENIED"},
+      {"name": "no-trusted-runtime-apply", "state": {"context": {"localOutcomeVerified": false}}, "expect": "CONFLICT"},
+      {"name": "base-profile-ack-without-extension-remains-accepted", "noDescriptor": true, "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "expect": "ACK_ONLY"},
+      {"name": "base-profile-ack-without-extension-still-fences-foreign-scope", "noDescriptor": true, "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "ack": {"chainId": "cf000000-0000-4000-8000-000000000003"}, "expect": "SCOPE_DENIED"},
+      {"name": "base-profile-ack-without-extension-still-rechecks-local-evidence-age", "noDescriptor": true, "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "ack": {"verifiedAt": "2026-12-24T10:59:58Z"}, "expect": "STALE_REVISION"},
+      {"name": "selected-extension-still-denies-foreign-real-node", "state": {"context": {"assignment": {"nodeId": "cf000000-0000-4000-8000-000000000099"}}}, "expect": "SCOPE_DENIED"},
+      {"name": "base-profile-ack-cannot-bypass-current-revocation-watermark", "noDescriptor": true, "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "state": {"current": {"fence": {"revocationRevision": "12"}}}, "expect": "STALE_REVISION"},
+      {"name": "selection-cannot-be-asserted-in-body", "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "ack": {"selectedCapability": "PROFILE_DESCRIPTOR_V1"}, "expect": "INVALID_SYNTAX"},
+      {"name": "same-profile-old-config-ref-is-stale", "ack": {"profileDescriptor": {"configRef": "cf000000-0000-4000-8000-000000000083"}}, "expect": "STALE_REVISION"},
+      {"name": "unknown-ref-cannot-be-resolved-from-wire-scope", "ack": {"profileDescriptor": {"configRef": "cf000000-0000-4000-8000-000000000099"}}, "expect": "SCOPE_DENIED"},
+      {"name": "same-ref-but-old-registry-fence", "bindings": {"cf000000-0000-4000-8000-000000000023": {"fence": {"documentRevision": "17"}}}, "expect": "STALE_REVISION"},
+      {"name": "old-probe-on-unchanged-publication-does-not-verify-new-document", "state": {"path": {"probe": {"ack": {"fence": {"documentRevision": "17"}}}}}, "expect": "ACCEPT_ACK_ONLY"},
+      {"name": "old-probe-on-unchanged-publication-does-not-verify-new-profile-generation", "state": {"path": {"probe": {"ack": {"fence": {"profileGeneration": "0"}}}}}, "expect": "ACCEPT_ACK_ONLY"},
+      {"name": "probe-on-same-fences-but-different-accepted-runtime-outcome", "state": {"path": {"probe": {"ack": {"runtimeDigest": "fixture-prior-outcome"}}}}, "expect": "ACCEPT_ACK_ONLY"},
+      {"name": "no-base-allow-when-positive-quota-is-exhausted", "noDescriptor": true, "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "state": {"entitlement": {"quotaBytes": "7", "disableReasons": ["QUOTA_EXHAUSTED"]}}, "expect": "CONFLICT"},
+      {"name": "current-deny-ack-with-closed-base-survives-disabled-entitlement", "noDescriptor": true, "ctCase": "assigned-real-without-opt-in-keeps-base-selection", "state": {"issued": {"effectiveAccess": "DENY"}, "current": {"access": "DENY", "kind": "TOMBSTONE"}, "entitlement": {"enabled": false, "disableReasons": ["REVOKED"]}}, "ack": {"effectiveAccess": "DENY"}, "expect": "ACK_ONLY"}
+    ]
+  },
+  "feed": {
+    "owner": {
+      "subscriptionId": "ce000000-0000-4000-8000-000000000002",
+      "revision": "9007199254740993",
+      "header": {
+        "expiresAt": null,
+        "quotaBytes": null,
+        "usage": {"downBytes": "17", "observedAt": "2026-12-24T11:00:00Z", "reason": null, "upBytes": "0"}
+      },
+      "asOf": "2026-12-24T11:00:00Z",
+      "validUntil": "2026-12-24T12:00:00Z",
+      "accountId": "cf000000-0000-4000-8000-000000000001",
+      "authorityWatermark": "41",
+      "bearerRevision": "43",
+      "entitlement": {
+        "disableReasons": [],
+        "enabled": true,
+        "entitlementRevision": "8",
+        "expiresAt": null,
+        "quotaBytes": null,
+        "quotaEpoch": "9",
+        "subscriptionId": "ce000000-0000-4000-8000-000000000002"
+      }
+    },
+    "caller": {
+      "kind": "FEED_BEARER",
+      "credentialCurrent": true,
+      "accountId": "cf000000-0000-4000-8000-000000000001",
+      "subscriptionId": "ce000000-0000-4000-8000-000000000002",
+      "bearerRevision": "43"
+    },
+    "profiles": {
+      "A": {
+        "scope": {"chainId": "cf000000-0000-4000-8000-000000000003", "profileId": "cf000000-0000-4000-8000-000000000007", "protocol": "VLESS", "role": "DEFAULT", "subscriptionId": "ce000000-0000-4000-8000-000000000002"},
+        "fence": {"nodeId": "cf000000-0000-4000-8000-000000000071", "assignmentId": "cf000000-0000-4000-8000-000000000041", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000051", "operationId": "cf000000-0000-4000-8000-000000000061", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"},
+        "configRef": "cf000000-0000-4000-8000-000000000021",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "AA",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000003", "profileId": "cf000000-0000-4000-8000-000000000007", "protocol": "VLESS", "role": "DEFAULT", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "cf000000-0000-4000-8000-000000000071", "assignmentId": "cf000000-0000-4000-8000-000000000041", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000051", "operationId": "cf000000-0000-4000-8000-000000000061", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000021", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-outcome-A"},
+        "path": {"ingress": "VERIFIED_PUBLIC_EDGE", "effectiveRevision": "2", "publishedRevision": "2", "publicEntryRef": "cf000000-0000-4000-8000-000000000031", "probe": {"ack": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000003", "profileId": "cf000000-0000-4000-8000-000000000007", "protocol": "VLESS", "role": "DEFAULT", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "cf000000-0000-4000-8000-000000000071", "assignmentId": "cf000000-0000-4000-8000-000000000041", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000051", "operationId": "cf000000-0000-4000-8000-000000000061", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000021", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-outcome-A"}, "publicEntryRef": "cf000000-0000-4000-8000-000000000031", "publishedRevision": "2", "observedAt": "2026-12-24T11:01:00Z", "validUntil": "2026-12-24T11:50:00Z"}}
+      },
+      "B": {
+        "scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000008", "protocol": "VLESS", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"},
+        "fence": {"nodeId": "cf000000-0000-4000-8000-000000000072", "assignmentId": "cf000000-0000-4000-8000-000000000042", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000052", "operationId": "cf000000-0000-4000-8000-000000000062", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"},
+        "configRef": "cf000000-0000-4000-8000-000000000022",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "BB",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000008", "protocol": "VLESS", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "cf000000-0000-4000-8000-000000000072", "assignmentId": "cf000000-0000-4000-8000-000000000042", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000052", "operationId": "cf000000-0000-4000-8000-000000000062", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000022", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-outcome-B"},
+        "path": {"ingress": "VERIFIED_PUBLIC_EDGE", "effectiveRevision": "2", "publishedRevision": "2", "publicEntryRef": "cf000000-0000-4000-8000-000000000032", "probe": {"ack": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000008", "protocol": "VLESS", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "cf000000-0000-4000-8000-000000000072", "assignmentId": "cf000000-0000-4000-8000-000000000042", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000052", "operationId": "cf000000-0000-4000-8000-000000000062", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000022", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-outcome-B"}, "publicEntryRef": "cf000000-0000-4000-8000-000000000032", "publishedRevision": "2", "observedAt": "2026-12-24T11:01:00Z", "validUntil": "2026-12-24T11:50:00Z"}}
+      },
+      "C": {
+        "scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "ce000000-0000-4000-8000-000000000008", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"},
+        "fence": {"nodeId": "ce000000-0000-4000-8000-000000000005", "assignmentId": "ce000000-0000-4000-8000-000000000030", "assignmentGeneration": "12", "agentIncarnation": "ce000000-0000-4000-8000-000000000006", "operationId": "ce000000-0000-4000-8000-000000000031", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"},
+        "configRef": "cf000000-0000-4000-8000-000000000023",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "CC",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {"scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "ce000000-0000-4000-8000-000000000008", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "ce000000-0000-4000-8000-000000000005", "assignmentId": "ce000000-0000-4000-8000-000000000030", "assignmentGeneration": "12", "agentIncarnation": "ce000000-0000-4000-8000-000000000006", "operationId": "ce000000-0000-4000-8000-000000000031", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000023", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-runtime-digest"},
+        "path": {"ingress": "VERIFIED_PUBLIC_EDGE", "effectiveRevision": "2", "publishedRevision": "2", "publicEntryRef": "cf000000-0000-4000-8000-000000000034", "probe": {"ack": {"scope": {"chainId": "ce000000-0000-4000-8000-000000000004", "profileId": "ce000000-0000-4000-8000-000000000008", "protocol": "AWG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "ce000000-0000-4000-8000-000000000005", "assignmentId": "ce000000-0000-4000-8000-000000000030", "assignmentGeneration": "12", "agentIncarnation": "ce000000-0000-4000-8000-000000000006", "operationId": "ce000000-0000-4000-8000-000000000031", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000023", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-runtime-digest"}, "publicEntryRef": "cf000000-0000-4000-8000-000000000034", "publishedRevision": "2", "observedAt": "2026-12-24T11:01:00Z", "validUntil": "2026-12-24T11:50:00Z"}}
+      },
+      "D": {
+        "scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000010", "protocol": "WG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"},
+        "fence": {"nodeId": "cf000000-0000-4000-8000-000000000074", "assignmentId": "cf000000-0000-4000-8000-000000000044", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000054", "operationId": "cf000000-0000-4000-8000-000000000064", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"},
+        "configRef": "cf000000-0000-4000-8000-000000000024",
+        "kind": "PROFILE",
+        "access": "ALLOW",
+        "availability": "AVAILABLE",
+        "verifiedCountry": "BB",
+        "localId": "symbolic-same-local-id",
+        "acceptedAck": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000010", "protocol": "WG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "cf000000-0000-4000-8000-000000000074", "assignmentId": "cf000000-0000-4000-8000-000000000044", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000054", "operationId": "cf000000-0000-4000-8000-000000000064", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000024", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-outcome-D"},
+        "path": {"ingress": "VERIFIED_PUBLIC_EDGE", "effectiveRevision": "2", "publishedRevision": "2", "publicEntryRef": "cf000000-0000-4000-8000-000000000032", "probe": {"ack": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000010", "protocol": "WG", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "cf000000-0000-4000-8000-000000000074", "assignmentId": "cf000000-0000-4000-8000-000000000044", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000054", "operationId": "cf000000-0000-4000-8000-000000000064", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000024", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-outcome-D"}, "publicEntryRef": "cf000000-0000-4000-8000-000000000032", "publishedRevision": "2", "observedAt": "2026-12-24T11:01:00Z", "validUntil": "2026-12-24T11:50:00Z"}}
+      }
+    },
+    "context": {
+      "sourceTrusted": true,
+      "currentAuthorityWatermark": "41",
+      "writerOnline": true,
+      "offlineEntitlementConfirmed": true,
+      "now": "2026-12-24T11:10:00Z",
+      "protocols": ["VLESS"],
+      "country": null
+    },
+    "cases": [
+      {"name": "two-independent-vless-entries-one-header", "expect": {"entries": ["A", "B"]}},
+      {"name": "json-or-vless-view-with-a-down", "state": {"profiles": {"A": {"availability": "UNAVAILABLE"}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-unknown-does-not-mask-b", "state": {"profiles": {"A": {"availability": "UNKNOWN"}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-stale-profile-does-not-mask-b", "state": {"profiles": {"A": {"fence": {"profileGeneration": "2"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-stale-document-bound-ack-with-unchanged-topology", "state": {"profiles": {"A": {"fence": {"documentRevision": "19"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-superseding-deny-with-unchanged-topology", "state": {"profiles": {"A": {"access": "DENY"}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-tombstoned-with-unchanged-topology", "state": {"profiles": {"A": {"kind": "TOMBSTONE"}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-verification-must-be-fresh", "state": {"profiles": {"A": {"path": {"probe": {"validUntil": "2026-12-24T11:10:00Z"}}}}}, "expect": {"entries": ["B"]}},
+      {"name": "foreign-descriptor-not-used-for-a", "bindings": {"cf000000-0000-4000-8000-000000000021": {"scope": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}}}, "expect": {"entries": ["B"]}},
+      {"name": "equal-revision-foreign-chain-not-used-for-a", "state": {"profiles": {"A": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "effective-is-not-currently-published", "state": {"profiles": {"A": {"path": {"effectiveRevision": "3"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "published-revision-must-still-match", "state": {"profiles": {"A": {"path": {"publishedRevision": "3"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "standby-binding-cannot-replace-active", "state": {"profiles": {"A": {"path": {"publicEntryRef": "cf000000-0000-4000-8000-000000000033"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "no-direct-real-fallback", "state": {"profiles": {"A": {"path": {"ingress": "DIRECT_REAL"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "no-inner-hop-fallback", "state": {"profiles": {"A": {"path": {"ingress": "INNER_HOP"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "no-other-country-fallback-for-explicit-selection", "state": {"context": {"country": "AA"}, "profiles": {"A": {"availability": "UNAVAILABLE"}}}, "expect": {"error": "UNAVAILABLE"}},
+      {"name": "country-uses-verified-not-operator-label", "state": {"context": {"country": "AA"}, "profiles": {"A": {"verifiedCountry": null}}}, "expect": {"error": "UNAVAILABLE"}},
+      {"name": "no-live-fanout-when-none-usable", "state": {"profiles": {"A": {"availability": "UNKNOWN"}, "B": {"availability": "UNAVAILABLE"}}}, "expect": {"error": "UNAVAILABLE"}},
+      {"name": "tunnel-configs-are-separate-from-vless", "state": {"context": {"protocols": ["AWG", "WG"]}}, "expect": {"entries": ["C", "D"]}},
+      {"name": "entitlement-revoked-removes-publishability-before-local-ack", "state": {"owner": {"entitlement": {"enabled": false, "disableReasons": ["REVOKED"]}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "disabled-entitlement-unchanged-topology", "state": {"owner": {"entitlement": {"enabled": false, "disableReasons": ["MANUAL"]}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "expired-entitlement-unchanged-topology", "state": {"owner": {"entitlement": {"expiresAt": "2026-12-24T11:10:00Z"}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "positive-finite-quota-does-not-override-exhaustion", "state": {"owner": {"entitlement": {"quotaBytes": "7", "disableReasons": ["QUOTA_EXHAUSTED"]}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "zero-quota-unchanged-topology", "state": {"owner": {"entitlement": {"quotaBytes": "0", "disableReasons": ["QUOTA_EXHAUSTED"]}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "rotated-bearer-denied-even-with-cached-snapshot", "state": {"context": {"writerOnline": false}, "caller": {"credentialCurrent": false}}, "expect": {"error": "UNAUTHENTICATED"}},
+      {"name": "new-bearer-cannot-hit-old-cache-binding", "state": {"caller": {"bearerRevision": "44"}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "untrusted-source-not-200-or-empty", "state": {"context": {"sourceTrusted": false}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "cannot-prove-current-revocation-watermark", "state": {"context": {"writerOnline": false, "currentAuthorityWatermark": "42"}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "equal-feed-revision-foreign-subscription", "snapshot": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "reject-stale-revision-with-js-precision-collision", "snapshot": {"revision": "9007199254740992"}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "refuse-unissued-newer-snapshot-too", "snapshot": {"revision": "9007199254740994"}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "writer-loss-still-trusted-before-cap", "state": {"context": {"writerOnline": false, "now": "2026-12-24T11:29:59Z"}}, "expect": {"entries": ["A", "B"]}},
+      {"name": "writer-loss-at-cap-fails-closed", "state": {"context": {"writerOnline": false, "now": "2026-12-24T11:30:00Z"}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "writer-loss-capped-by-earlier-expiry", "state": {"context": {"writerOnline": false}, "owner": {"entitlement": {"expiresAt": "2026-12-24T11:10:00Z"}}}, "snapshot": {"header": {"quotaBytes": null, "expiresAt": "2026-12-24T11:10:00Z", "usage": {"upBytes": "0", "downBytes": "17", "observedAt": "2026-12-24T11:00:00Z", "reason": null}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "writer-loss-offline-entitlement-not-confirmed", "state": {"context": {"writerOnline": false, "offlineEntitlementConfirmed": false}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "deferred-duration-not-unlimited-offline", "state": {"context": {"writerOnline": false}, "owner": {"header": {"quotaBytes": null, "pendingDurationMs": "3600000", "usage": {"upBytes": null, "downBytes": null, "observedAt": null, "reason": "NOT_OBSERVED"}}, "entitlement": {"pendingDurationMs": "3600000"}}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}, "replaceHeader": {"quotaBytes": null, "pendingDurationMs": "3600000", "usage": {"upBytes": null, "downBytes": null, "observedAt": null, "reason": "NOT_OBSERVED"}}},
+      {"name": "valid-until-is-exclusive", "state": {"context": {"now": "2026-12-24T12:00:00Z"}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "future-snapshot-not-current", "state": {"owner": {"asOf": "2026-12-24T11:11:00Z"}}, "snapshot": {"asOf": "2026-12-24T11:11:00Z"}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "duplicate-profile-id-on-different-profile", "entryMutations": [{"index": 1, "set": {"scope": {"profileId": "cf000000-0000-4000-8000-000000000007"}, "descriptor": {"scope": {"profileId": "cf000000-0000-4000-8000-000000000007"}}}}], "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "duplicate-scope-with-different-profile-id", "entryMutations": [{"index": 3, "set": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000010", "protocol": "VLESS", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "descriptor": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000010", "protocol": "VLESS", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "configRef": "cf000000-0000-4000-8000-000000000024"}}}], "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "do-not-alias-config-reference-across-profiles", "entryMutations": [{"index": 1, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000021"}}}], "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "foreign-subscription-cannot-join-snapshot", "entryMutations": [{"index": 0, "set": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000003", "profileId": "cf000000-0000-4000-8000-000000000007", "protocol": "VLESS", "role": "DEFAULT", "subscriptionId": "cf000000-0000-4000-8000-000000000002"}, "descriptor": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000003", "profileId": "cf000000-0000-4000-8000-000000000007", "protocol": "VLESS", "role": "DEFAULT", "subscriptionId": "cf000000-0000-4000-8000-000000000002"}, "configRef": "cf000000-0000-4000-8000-000000000021"}}}], "expect": {"entries": ["B"]}},
+      {"name": "descriptor-cannot-describe-another-profile", "entryMutations": [{"index": 0, "set": {"descriptor": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000008", "protocol": "VLESS", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}}}}], "expect": {"entries": ["B"]}},
+      {"name": "foreign-owner-account-cannot-borrow-equal-subscription-revision", "state": {"owner": {"accountId": "cf000000-0000-4000-8000-000000000003"}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "foreign-entitlement-owner-cannot-authorize-root", "state": {"owner": {"entitlement": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "same-root-revision-but-wrong-logical-header", "snapshot": {"header": {"usage": {"downBytes": "0"}}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "no-trusted-clock-cannot-validate-feed-freshness", "state": {"context": {"now": null}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "down-a-real-snapshot-keeps-single-owner-header-and-b", "snapshotName": "one-entry-down", "state": {"owner": {"revision": "9007199254740994"}}, "expect": {"entries": ["B"]}},
+      {"name": "unresolvable-a-profile-does-not-mask-b", "entryMutations": [{"index": 0, "set": {"scope": {"profileId": "cf000000-0000-4000-8000-000000000099"}, "descriptor": {"scope": {"profileId": "cf000000-0000-4000-8000-000000000099"}}}}], "expect": {"entries": ["B"]}},
+      {"name": "missing-a-config-ref-resolution-does-not-mask-b", "entryMutations": [{"index": 0, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000099"}}}], "expect": {"entries": ["B"]}},
+      {"name": "foreign-ref-in-a-with-original-wire-scope-does-not-mask-b", "entryMutations": [{"index": 0, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000091"}}}], "expect": {"entries": ["B"]}},
+      {"name": "old-a-ref-in-cache-does-not-mask-b", "state": {"context": {"writerOnline": false}}, "entryMutations": [{"index": 0, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000082"}}}], "expect": {"entries": ["B"]}},
+      {"name": "old-a-ref-replayed-through-ack-and-probe-still-fails-live-binding", "state": {"profiles": {"A": {"acceptedAck": {"configRef": "cf000000-0000-4000-8000-000000000082"}, "path": {"probe": {"ack": {"configRef": "cf000000-0000-4000-8000-000000000082"}}}}}}, "entryMutations": [{"index": 0, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000082"}}}], "expect": {"entries": ["B"]}},
+      {"name": "swapped-a-and-b-ref-even-with-no-alias-cannot-render", "entryMutations": [{"index": 0, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000022"}}}, {"index": 1, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000021"}}}], "expect": {"error": "UNAVAILABLE"}},
+      {"name": "fresh-a-probe-binds-precise-document-not-just-edge-revision", "state": {"profiles": {"A": {"path": {"probe": {"ack": {"fence": {"documentRevision": "17"}}}}}}}, "expect": {"entries": ["B"]}},
+      {"name": "fresh-a-probe-binds-precise-profile-not-just-edge-revision", "state": {"profiles": {"A": {"path": {"probe": {"ack": {"fence": {"profileGeneration": "0"}}}}}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-probe-for-a-sibling-cannot-be-borrowed", "state": {"profiles": {"A": {"path": {"probe": {"ack": {"scope": {"chainId": "cf000000-0000-4000-8000-000000000004", "profileId": "cf000000-0000-4000-8000-000000000008", "protocol": "VLESS", "role": "ROUTE", "subscriptionId": "ce000000-0000-4000-8000-000000000002"}, "fence": {"nodeId": "cf000000-0000-4000-8000-000000000072", "assignmentId": "cf000000-0000-4000-8000-000000000042", "assignmentGeneration": "12", "agentIncarnation": "cf000000-0000-4000-8000-000000000052", "operationId": "cf000000-0000-4000-8000-000000000062", "desiredRevision": "21", "documentRevision": "18", "topologyRevision": "2", "profileGeneration": "1", "entitlementRevision": "8", "revocationRevision": "11"}, "configRef": "cf000000-0000-4000-8000-000000000022", "verifiedAt": "2026-12-24T11:00:00Z", "runtimeDigest": "fixture-local-outcome-B"}}}}}}, "expect": {"entries": ["B"]}},
+      {"name": "a-previously-accepted-ack-cannot-outlive-revocation-watermark", "state": {"profiles": {"A": {"fence": {"revocationRevision": "12"}}}}, "expect": {"entries": ["B"]}},
+      {"name": "positive-quota-exhaustion-denies-cached-feed-while-snapshot-is-fresh", "state": {"owner": {"entitlement": {"quotaBytes": "7", "disableReasons": ["QUOTA_EXHAUSTED"]}}, "context": {"writerOnline": false}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "confirmed-positive-finite-policy-with-no-restrictions-is-servable", "state": {"owner": {"header": {"quotaBytes": "7"}, "entitlement": {"quotaBytes": "7"}}}, "snapshot": {"header": {"quotaBytes": "7"}}, "expect": {"entries": ["A", "B"]}}
+    ]
+  },
+  "cabinet": {
+    "delivery": {
+      "caller": {
+        "kind": "LINKED_SUBSCRIBER",
+        "privateDelivery": true
+      },
+      "context": {
+        "protocols": ["VLESS", "AWG", "WG"]
+      }
+    },
+    "cases": [
+      {"name": "own-available-vless-into-private-handoff", "expect": {"entries": ["B"]}},
+      {"name": "own-awg-config", "selector": "select-tunnel", "expect": {"entries": ["C"]}},
+      {"name": "own-native-wg-config", "selector": "select-tunnel", "set": {"profileId": "cf000000-0000-4000-8000-000000000010"}, "expect": {"entries": ["D"]}},
+      {"name": "own-logical-subscription", "selector": "select-subscription", "expect": {"entries": ["A", "B", "C", "D"]}},
+      {"name": "foreign-subscription", "set": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "unknown-or-foreign-profile", "set": {"profileId": "cf000000-0000-4000-8000-000000000099"}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "changed-account-context", "state": {"caller": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "auth-before-staleness", "state": {"caller": {"credentialCurrent": false}, "context": {"sourceTrusted": false}}, "expect": {"error": "UNAUTHENTICATED"}},
+      {"name": "no-cabinet-from-public-bearer", "state": {"caller": {"kind": "FEED_BEARER"}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "no-cabinet-from-admin-mode", "state": {"caller": {"kind": "ADMIN"}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "no-cabinet-from-request-gate", "state": {"caller": {"kind": "REQUEST_GATE"}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "no-export-to-group-chat", "state": {"caller": {"privateDelivery": false}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "wrong-protocol-for-action", "set": {"kind": "TUNNEL_CONFIG"}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "untrusted-snapshot-cannot-deliver", "state": {"context": {"sourceTrusted": false}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "no-substitute-on-selected-profile-outage", "state": {"owner": {"revision": "9007199254740994"}}, "snapshotName": "one-entry-down", "set": {"profileId": "cf000000-0000-4000-8000-000000000007"}, "expect": {"error": "UNAVAILABLE"}},
+      {"name": "no-export-on-projected-entry-revocation", "state": {"profiles": {"B": {"kind": "TOMBSTONE", "fence": {"revocationRevision": "12"}}}}, "expect": {"error": "UNAVAILABLE"}},
+      {"name": "delivery-rechecks-request-account-even-if-subscription-id-matches", "state": {"caller": {"accountId": "cf000000-0000-4000-8000-000000000002"}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "delivery-rechecks-resolved-profile-ownership-with-same-profile-id", "state": {"profiles": {"B": {"scope": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "delivery-rechecks-finite-exhaustion-after-view", "state": {"owner": {"entitlement": {"quotaBytes": "7", "disableReasons": ["QUOTA_EXHAUSTED"]}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "delivery-rechecks-finite-exhaustion-on-cached-read", "state": {"owner": {"entitlement": {"quotaBytes": "7", "disableReasons": ["QUOTA_EXHAUSTED"]}}, "context": {"writerOnline": false}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "delivery-rechecks-known-expired-entitlement-at-deadline", "state": {"owner": {"entitlement": {"expiresAt": "2026-12-24T11:10:00Z"}}}, "expect": {"error": "SCOPE_DENIED"}},
+      {"name": "delivery-cannot-use-stale-cache-at-writer-loss-cap", "state": {"context": {"writerOnline": false, "now": "2026-12-24T11:30:00Z"}}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "delivery-can-use-current-cache-before-writer-loss-cap-with-fresh-proof", "state": {"context": {"writerOnline": false, "now": "2026-12-24T11:29:59Z"}}, "expect": {"entries": ["B"]}},
+      {"name": "delivery-cannot-use-stale-snapshot-even-with-good-session", "snapshot": {"revision": "9007199254740992"}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "delivery-foreign-snapshot-rejected-even-at-identical-revision", "snapshot": {"subscriptionId": "cf000000-0000-4000-8000-000000000002"}, "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "delivery-no-sibling-after-probe-for-selected-doc-goes-stale", "state": {"profiles": {"B": {"path": {"probe": {"ack": {"fence": {"documentRevision": "17"}}}}}}}, "expect": {"error": "UNAVAILABLE"}},
+      {"name": "delivery-no-sibling-after-ack-for-selected-generation-goes-stale", "state": {"profiles": {"B": {"fence": {"profileGeneration": "2"}}}}, "expect": {"error": "UNAVAILABLE"}},
+      {"name": "delivery-no-sibling-on-concrete-foreign-config-ref", "entryMutations": [{"index": 1, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000091"}}}], "expect": {"error": "UNAVAILABLE"}},
+      {"name": "cabinet-rejects-ambiguous-root-before-filtering-to-profile", "entryMutations": [{"index": 0, "set": {"descriptor": {"configRef": "cf000000-0000-4000-8000-000000000022"}}}], "expect": {"error": "UNTRUSTED_SNAPSHOT"}},
+      {"name": "cabinet-exact-selection-survives-unresolvable-unrelated-a", "entryMutations": [{"index": 0, "set": {"scope": {"profileId": "cf000000-0000-4000-8000-000000000099"}, "descriptor": {"scope": {"profileId": "cf000000-0000-4000-8000-000000000099"}}}}], "expect": {"entries": ["B"]}}
+    ]
+  }
+}

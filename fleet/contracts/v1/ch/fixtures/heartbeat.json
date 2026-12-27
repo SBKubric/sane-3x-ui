@@ -1,0 +1,11 @@
+{
+  "contractVersion": "1.0.0",
+  "schema": "HeartbeatTelemetry",
+  "cases": [
+    {"name":"Applied self-report preserves precision even when the sample is partial","wire":"{\"appliedRevision\":\"9007199254740993\",\"clockQuality\":\"SYNCED\",\"sampleQuality\":\"PARTIAL\"}"},
+    {"name":"Unknown applied revision and unreliable clock are not DOWN","wire":"{\"appliedRevision\":null,\"clockQuality\":\"UNSYNCED\",\"sampleQuality\":\"UNKNOWN\"}"},
+    {"name":"No numeric approximation of applied revision","wire":"{\"appliedRevision\":9007199254740993,\"clockQuality\":\"SYNCED\",\"sampleQuality\":\"VALID\"}","reject":"oneOf","path":["appliedRevision"]},
+    {"name":"Agent cannot assert route health","wire":"{\"appliedRevision\":\"1\",\"clockQuality\":\"SYNCED\",\"health\":\"UP\",\"sampleQuality\":\"VALID\"}","reject":"additionalProperties","path":[]},
+    {"name":"An applied heartbeat is not a verified effective revision","wire":"{\"appliedRevision\":\"1\",\"clockQuality\":\"SYNCED\",\"effectiveRevision\":\"1\",\"sampleQuality\":\"VALID\"}","reject":"additionalProperties","path":[]}
+  ]
+}

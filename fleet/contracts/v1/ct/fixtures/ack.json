@@ -1,0 +1,630 @@
+{
+  "contractVersion": "1.0.0",
+  "initial": {
+    "received": "9007199254740992",
+    "applied": "9007199254740992",
+    "verified": "9007199254740992",
+    "published": "9007199254740992"
+  },
+  "initialAppliedDocumentRevision": "29",
+  "expectedRuntimeDigest": "fixture-digest-a",
+  "issuedOperationId": "c7000000-0000-4000-8000-000000000051",
+  "publication": {
+    "initial": {"received": "28"},
+    "current": {
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "desiredAssignmentOverrides": {"documentRevision": "29"}
+    },
+    "steps": {
+      "receive": {"event": "conditional", "delivered": true, "expected": {"transport": 200, "received": "29"}},
+      "receive-next-document": {"event": "conditional", "delivered": true, "expected": {"transport": 200, "received": "30"}},
+      "ack": {"event": "ack", "ackOverrides": {"documentRevision": "29"}, "expected": {"applied": "9007199254740993"}},
+      "ack-next-document": {"event": "ack", "ackOverrides": {"documentRevision": "30"}, "expected": {"applied": "9007199254740993"}},
+      "ack-new-fence": {
+        "event": "ack",
+        "ackOverrides": {
+          "documentRevision": "30", "agentIncarnation": "c7000000-0000-4000-8000-000000000049",
+          "desiredGeneration": "9", "appliedGeneration": "9"
+        },
+        "expected": {"applied": "9007199254740993"}
+      },
+      "ack-next-operation": {
+        "event": "ack",
+        "ackOverrides": {"documentRevision": "29", "operationId": "c7000000-0000-4000-8000-000000000059"},
+        "expected": {"applied": "9007199254740993"}
+      },
+      "ack-new-fence-same-document": {
+        "event": "ack",
+        "ackOverrides": {
+          "documentRevision": "29", "agentIncarnation": "c7000000-0000-4000-8000-000000000049",
+          "desiredGeneration": "9", "appliedGeneration": "9"
+        },
+        "expected": {"applied": "9007199254740993"}
+      },
+      "start-probe": {"event": "probe-start", "probeRef": "first", "expected": {}},
+      "complete-probe": {"event": "probe-complete", "probeRef": "first", "probeSucceeded": true, "expected": {}},
+      "complete-failed-probe": {"event": "probe-complete", "probeRef": "first", "probeSucceeded": false, "expected": {}},
+      "duplicate-result": {"event": "probe-complete", "probeRef": "first", "probeSucceeded": true, "expected": {"code": "CONFLICT"}},
+      "complete-without-start": {"event": "probe-complete", "probeRef": "first", "probeSucceeded": true, "expected": {"code": "CONFLICT"}},
+      "restart-existing-probe": {"event": "probe-start", "probeRef": "first", "expected": {"code": "CONFLICT"}},
+      "start-fresh-probe": {"event": "probe-start", "probeRef": "fresh", "expected": {}},
+      "complete-fresh-probe": {"event": "probe-complete", "probeRef": "fresh", "probeSucceeded": true, "expected": {}},
+      "verify": {"event": "verify", "probeRef": "first", "expected": {"verified": "9007199254740993"}},
+      "verify-fresh": {"event": "verify", "probeRef": "fresh", "expected": {"verified": "9007199254740993"}},
+      "verify-missing-result": {"event": "verify", "probeRef": "first", "independentProbes": true, "expected": {"code": "CONFLICT"}},
+      "verify-without-ack": {"event": "verify", "probeRef": "first", "expected": {"code": "CONFLICT"}},
+      "verify-with-failed-probes": {"event": "verify", "probeRef": "first", "expected": {"code": "CONFLICT"}},
+      "verify-stale": {"event": "verify", "probeRef": "first", "expected": {"code": "STALE_REVISION"}},
+      "publish": {"event": "publish", "expected": {"published": "9007199254740993"}},
+      "publish-without-verification": {"event": "publish", "expected": {"code": "CONFLICT"}},
+      "publish-stale": {"event": "publish", "expected": {"code": "STALE_REVISION"}}
+    },
+    "cases": [
+      {
+        "name": "delivered-document-then-applied-ack-verified-then-explicit-publish",
+        "steps": ["receive", "ack", "start-probe", "complete-probe", "verify", "publish"]
+      },
+      {
+        "name": "independent-probes-do-not-replace-an-accepted-ack",
+        "steps": ["receive", "verify-without-ack"]
+      },
+      {
+        "name": "unbound-probe-success-is-not-evidence-even-after-a-current-ack",
+        "steps": ["receive", "ack", "complete-without-start", "verify-missing-result", "start-probe", "verify-missing-result", "publish-without-verification"]
+      },
+      {
+        "name": "failed-probes-do-not-verify-or-publish-current-ack",
+        "steps": ["receive", "ack", "start-probe", "complete-failed-probe", "duplicate-result", "verify-with-failed-probes", "publish-without-verification"]
+      },
+      {
+        "name": "delayed-result-for-document-29-cannot-verify-doc-30-after-a-fresh-ack",
+        "steps": [
+          "receive", "ack", "start-probe",
+          {"step": "receive-next-document", "current": {"desiredAssignmentOverrides": {"documentRevision": "30"}}},
+          "verify-stale", "publish-stale", "ack-next-document", "restart-existing-probe", "complete-probe",
+          "verify-stale", "publish-without-verification", "start-fresh-probe", "complete-fresh-probe", "verify-fresh", "publish"
+        ]
+      },
+      {
+        "name": "same-topology-new-document-cannot-reuse-earlier-verification-even-after-fresh-ack",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "receive-next-document", "current": {"desiredAssignmentOverrides": {"documentRevision": "30"}}},
+          "publish-stale", "ack-next-document", "verify-stale", "publish-stale",
+          "start-fresh-probe", "complete-fresh-probe", "verify-fresh", "publish"
+        ]
+      },
+      {
+        "name": "new-incarnation-cannot-promote-ack-from-previous-incarnation",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "receive", "current": {
+            "desiredOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"},
+            "principalOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"}
+          }},
+          "verify-stale", "publish-stale"
+        ]
+      },
+      {
+        "name": "new-generation-cannot-promote-ack-from-previous-generation",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "receive", "current": {
+            "desiredAssignmentOverrides": {"documentRevision": "29", "generation": "9"},
+            "principalAssignmentOverrides": {"generation": "9"}
+          }},
+          "verify-stale", "publish-stale"
+        ]
+      },
+      {
+        "name": "completed-probe-cannot-cross-a-new-fence-even-with-the-same-document",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "receive", "current": {
+            "desiredAssignmentOverrides": {"documentRevision": "29", "generation": "9"},
+            "principalAssignmentOverrides": {"generation": "9"},
+            "desiredOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"},
+            "principalOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"}
+          }},
+          "ack-new-fence-same-document", "verify-stale", "publish-stale",
+          "start-fresh-probe", "complete-fresh-probe", "verify-fresh", "publish"
+        ]
+      },
+      {
+        "name": "delivered-new-document-and-fence-require-new-ack-and-verification",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "receive-next-document", "current": {
+            "desiredAssignmentOverrides": {"documentRevision": "30", "generation": "9"},
+            "principalAssignmentOverrides": {"generation": "9"},
+            "desiredOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"},
+            "principalOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"}
+          }},
+          "verify-stale", "publish-stale", "ack-new-fence", "verify-stale", "publish-stale",
+          "start-fresh-probe", "complete-fresh-probe", "verify-fresh", "publish"
+        ]
+      },
+      {
+        "name": "different-assignment-cannot-use-previous-ack-with-identical-numeric-fences",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "verify-stale", "current": {
+            "desiredAssignmentOverrides": {"documentRevision": "29", "assignmentId": "c7000000-0000-4000-8000-000000000022"}
+          }},
+          "publish-stale"
+        ]
+      },
+      {
+        "name": "different-node-cannot-use-previous-ack-with-identical-numeric-fences",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "verify-stale", "current": {"desiredOverrides": {"nodeId": "c7000000-0000-4000-8000-000000000034"}}},
+          "publish-stale"
+        ]
+      },
+      {
+        "name": "different-chain-cannot-use-previous-ack-with-identical-numeric-fences",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "verify-stale", "current": {"desiredOverrides": {"chainId": "c7000000-0000-4000-8000-000000000002"}}},
+          "publish-stale"
+        ]
+      },
+      {
+        "name": "current-issued-operation-must-match-ack-and-verification",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "verify-stale", "current": {"issuedOperationId": "c7000000-0000-4000-8000-000000000059"}},
+          "publish-stale", "ack-next-operation", "verify-stale", "publish-stale",
+          "start-fresh-probe", "complete-fresh-probe", "verify-fresh", "publish"
+        ]
+      },
+      {
+        "name": "current-topology-revision-must-match-even-with-same-document-revision",
+        "steps": [
+          "receive", "ack", "start-probe", "complete-probe", "verify",
+          {"step": "verify-stale", "current": {"desiredOverrides": {"desiredRevision": "9007199254740994"}}},
+          "publish-stale"
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "matching-transport-cursor-304-does-not-advance-received-or-applied",
+      "event": "conditional",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "cursorPresented": true,
+      "expected": {
+        "received": "9007199254740992",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "transport": 304
+      }
+    },
+    {
+      "name": "lost-200-body-does-not-advance-received",
+      "event": "conditional",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "delivered": false,
+      "expected": {
+        "received": "9007199254740992", "applied": "9007199254740992",
+        "verified": "9007199254740992", "published": "9007199254740992", "transport": 200
+      }
+    },
+    {
+      "name": "revoked-get-cannot-hit-matching-304",
+      "event": "conditional",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "credentialValid": false,
+      "cursorPresented": true,
+      "expected": {
+        "received": "9007199254740992", "applied": "9007199254740992",
+        "verified": "9007199254740992", "published": "9007199254740992", "code": "UNAUTHENTICATED"
+      }
+    },
+    {
+      "name": "foreign-get-cannot-hit-matching-304",
+      "event": "conditional",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-b-scoped-same-numeric-revisions",
+      "cursorPresented": true,
+      "expected": {
+        "received": "9007199254740992", "applied": "9007199254740992",
+        "verified": "9007199254740992", "published": "9007199254740992", "code": "SCOPE_DENIED"
+      }
+    },
+    {
+      "name": "old-authenticated-generation-get-cannot-use-current-cursor",
+      "event": "conditional",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "principalAssignmentOverrides": {"generation": "7"},
+      "cursorPresented": true,
+      "expected": {
+        "received": "9007199254740992", "applied": "9007199254740992",
+        "verified": "9007199254740992", "published": "9007199254740992", "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "old-authenticated-incarnation-get-cannot-use-current-cursor",
+      "event": "conditional",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "principalOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"},
+      "cursorPresented": true,
+      "expected": {
+        "received": "9007199254740992", "applied": "9007199254740992",
+        "verified": "9007199254740992", "published": "9007199254740992", "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "different-chain-equal-local-id-and-numeric-revisions-no-304",
+      "event": "conditional",
+      "delivered": true,
+      "cache": "agent-b-scoped-same-numeric-revisions",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "cursorPresented": true,
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "transport": 200
+      }
+    },
+    {
+      "name": "stale-document-revision-no-304",
+      "event": "conditional",
+      "delivered": true,
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "cursorPresented": true,
+      "cacheAssignmentOverrides": {
+        "documentRevision": "9007199254740992"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "transport": 200
+      }
+    },
+    {
+      "name": "old-cached-generation-no-304",
+      "event": "conditional",
+      "delivered": true,
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "cursorPresented": true,
+      "cacheAssignmentOverrides": {
+        "generation": "7"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "transport": 200
+      }
+    },
+    {
+      "name": "old-cached-incarnation-no-304",
+      "event": "conditional",
+      "delivered": true,
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "cursorPresented": true,
+      "cacheOverrides": {
+        "agentIncarnation": "c7000000-0000-4000-8000-000000000049"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "transport": 200
+      }
+    },
+    {
+      "name": "old-wire-representation-no-304",
+      "event": "conditional",
+      "delivered": true,
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "cursorPresented": true,
+      "cacheOverrides": {
+        "protocolVersion": "2"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "transport": 200
+      }
+    },
+    {
+      "name": "front-apply-fails-and-same-revision-remains-retryable",
+      "event": "failedApply",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "persisted": true,
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "persisted": "9007199254740993",
+        "retryDocument": true
+      }
+    },
+    {
+      "name": "local-applied-not-ready",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740993",
+        "verified": "9007199254740992",
+        "published": "9007199254740992"
+      }
+    },
+    {
+      "name": "applied-topology-revision-distinct-from-document-revision",
+      "event": "ack",
+      "before": {"received": "30"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "desiredAssignmentOverrides": {"documentRevision": "30"},
+      "ackOverrides": {"documentRevision": "30"},
+      "expected": {
+        "received": "30",
+        "applied": "9007199254740993",
+        "verified": "9007199254740992",
+        "published": "9007199254740992"
+      }
+    },
+    {
+      "name": "numeric-equality-with-old-topology-does-not-suppress-document-retry",
+      "event": "failedApply",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "desiredAssignmentOverrides": {"documentRevision": "9007199254740992"},
+      "expected": {
+        "received": "9007199254740992",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "retryDocument": true
+      }
+    },
+    {
+      "name": "cross-chain-ack-denied-before-fence-disclosure",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-b-scoped-same-numeric-revisions",
+      "ackOverrides": {
+        "agentIncarnation": "c7000000-0000-4000-8000-000000000049"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "SCOPE_DENIED"
+      }
+    },
+    {
+      "name": "revoked-mtls-denied-before-fence-disclosure",
+      "event": "ack",
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "credentialValid": false,
+      "expected": {
+        "received": "9007199254740992",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "UNAUTHENTICATED"
+      }
+    },
+    {
+      "name": "foreign-operation-denied",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "ackOverrides": {
+        "operationId": "c7000000-0000-4000-8000-000000000059"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "SCOPE_DENIED"
+      }
+    },
+    {
+      "name": "old-incarnation-ack",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "ackOverrides": {
+        "agentIncarnation": "c7000000-0000-4000-8000-000000000049"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "old-authenticated-incarnation-cannot-claim-current-incarnation",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "principalOverrides": {"agentIncarnation": "c7000000-0000-4000-8000-000000000049"},
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "old-authenticated-generation-cannot-ack-with-fresh-body",
+      "event": "ack",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "principalAssignmentOverrides": {"generation": "7"},
+      "expected": {
+        "received": "9007199254740992", "applied": "9007199254740992",
+        "verified": "9007199254740992", "published": "9007199254740992", "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "old-generation-replay",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "ackOverrides": {
+        "desiredGeneration": "7",
+        "appliedGeneration": "7"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "desired-not-applied",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "ackOverrides": {
+        "appliedGeneration": "7"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "stale-topology-revision",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "ackOverrides": {
+        "topologyRevision": "9007199254740992"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "stale-document-revision",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "ackOverrides": {
+        "documentRevision": "9007199254740992"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "untrusted-digest",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "ackOverrides": {
+        "runtimeDigest": "fixture-other-digest"
+      },
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "UNTRUSTED_SNAPSHOT"
+      }
+    },
+    {
+      "name": "claimed-apply-without-runtime-evidence",
+      "event": "ack",
+      "before": {"received": "9007199254740993"},
+      "cache": "agent-a-scoped",
+      "desired": "agent-a-scoped",
+      "principal": "agent-a-scoped",
+      "runtimeApplied": false,
+      "expected": {
+        "received": "9007199254740993",
+        "applied": "9007199254740992",
+        "verified": "9007199254740992",
+        "published": "9007199254740992",
+        "code": "UNTRUSTED_SNAPSHOT"
+      }
+    }
+  ]
+}

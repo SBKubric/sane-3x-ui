@@ -1,0 +1,37 @@
+{
+  "contractVersion": "1.0.0",
+  "contexts": {
+    "pending": {
+      "action": "reportNeutralCapability", "authority": "pending-node", "schema": "PendingHeartbeatRequest",
+      "credentialBinding": {"nodeId": "d0000000-0000-4000-8000-000000000003"},
+      "currentBinding": {"nodeId": "d0000000-0000-4000-8000-000000000003"}
+    },
+    "assigned": {
+      "action": "ownAssignment", "authority": "edge", "schema": "AssignedHeartbeatRequest",
+      "credentialBinding": {
+        "nodeId": "d0000000-0000-4000-8000-000000000003", "chainId": "d0000000-0000-4000-8000-000000000001",
+        "assignmentId": "d0000000-0000-4000-8000-000000000005", "generation": "9", "agentIncarnation": "d0000000-0000-4000-8000-000000000004"
+      },
+      "currentBinding": {
+        "nodeId": "d0000000-0000-4000-8000-000000000003", "chainId": "d0000000-0000-4000-8000-000000000001",
+        "assignmentId": "d0000000-0000-4000-8000-000000000005", "generation": "9", "agentIncarnation": "d0000000-0000-4000-8000-000000000004"
+      }
+    }
+  },
+  "cases": [
+    {"name":"Pending current node reports own capability only", "context":"pending", "httpStatus":null, "code":null},
+    {"name":"Unassigned current node reports own capability only", "context":"pending", "authority":"unassigned-node", "httpStatus":null, "code":null},
+    {"name":"Pending node claim is not identity", "context":"pending", "requestChanges":{"nodeId":"d0000000-0000-4000-8000-000000000006"}, "httpStatus":403, "code":"SCOPE_DENIED"},
+    {"name":"Current edge heartbeat accepted as telemetry only", "context":"assigned", "httpStatus":null, "code":null},
+    {"name":"Current assigned heartbeat can report unknown applied revision", "context":"assigned", "requestChanges":{"appliedRevision":null}, "httpStatus":null, "code":null},
+    {"name":"Pending cannot use an assigned request with valid claims", "context":"assigned", "authority":"pending-node", "httpStatus":403, "code":"SCOPE_DENIED"},
+    {"name":"Foreign node denied despite otherwise matching report", "context":"assigned", "requestChanges":{"nodeId":"d0000000-0000-4000-8000-000000000006"}, "httpStatus":403, "code":"SCOPE_DENIED"},
+    {"name":"Foreign chain denied before stale generation is disclosed", "context":"assigned", "requestChanges":{"chainId":"d0000000-0000-4000-8000-000000000002","generation":"8"}, "httpStatus":403, "code":"SCOPE_DENIED"},
+    {"name":"Foreign assignment denied despite matching chain", "context":"assigned", "requestChanges":{"assignmentId":"d0000000-0000-4000-8000-000000000007"}, "httpStatus":403, "code":"SCOPE_DENIED"},
+    {"name":"Authorized old request generation is stale", "context":"assigned", "requestChanges":{"generation":"8"}, "httpStatus":409, "code":"STALE_REVISION"},
+    {"name":"Authorized old request incarnation is stale", "context":"assigned", "requestChanges":{"agentIncarnation":"d0000000-0000-4000-8000-000000000008"}, "httpStatus":409, "code":"STALE_REVISION"},
+    {"name":"Matching request and credential still stale after current generation advances", "context":"assigned", "currentChanges":{"generation":"10"}, "httpStatus":409, "code":"STALE_REVISION"},
+    {"name":"Matching current request cannot rescue stale authenticated incarnation", "context":"assigned", "credentialChanges":{"agentIncarnation":"d0000000-0000-4000-8000-000000000008"}, "httpStatus":409, "code":"STALE_REVISION"},
+    {"name":"Unauthenticated request does not disclose stale revision", "context":"assigned", "authority":"unauthenticated", "requestChanges":{"generation":"8"}, "httpStatus":401, "code":"UNAUTHENTICATED"}
+  ]
+}

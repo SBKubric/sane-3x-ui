@@ -1,0 +1,33 @@
+{
+  "contractVersion": "1.0.0",
+  "valid": {
+    "PendingHeartbeatRequest": {
+      "offerCase": "Neutral bootstrap offer without role or topology",
+      "wire": "{\"nodeId\":\"d0000000-0000-4000-8000-000000000003\",\"offer\":{\"capabilities\":[],\"protocolVersions\":[\"1\"],\"protocols\":[]}}"
+    },
+    "AssignedHeartbeatRequest": {
+      "offerCase": "Shared CT offer for enrollment and heartbeat",
+      "wire": "{\"agentIncarnation\":\"d0000000-0000-4000-8000-000000000004\",\"appliedRevision\":\"9007199254740993\",\"assignmentId\":\"d0000000-0000-4000-8000-000000000005\",\"chainId\":\"d0000000-0000-4000-8000-000000000001\",\"clockQuality\":\"SYNCED\",\"generation\":\"9\",\"nodeId\":\"d0000000-0000-4000-8000-000000000003\",\"offer\":{\"capabilities\":[\"ROLE_EDGE\",\"SCOPED_DESIRED\",\"APPLIED_ACK\",\"GENERATION_FENCE\"],\"protocolVersions\":[\"2\",\"1\"],\"protocols\":[\"VLESS\",\"AWG\",\"WG\"]},\"protocolVersion\":\"1\",\"sampleQuality\":\"PARTIAL\"}"
+    }
+  },
+  "invalid": [
+    {"name":"Pending cannot claim a chain", "schema":"PendingHeartbeatRequest", "field":"chainId", "value":"d0000000-0000-4000-8000-000000000001"},
+    {"name":"Pending cannot supply an assignment", "schema":"PendingHeartbeatRequest", "field":"assignmentId", "value":"d0000000-0000-4000-8000-000000000005"},
+    {"name":"Pending cannot supply an assigned generation", "schema":"PendingHeartbeatRequest", "field":"generation", "value":"9"},
+    {"name":"Pending cannot supply an assigned incarnation", "schema":"PendingHeartbeatRequest", "field":"agentIncarnation", "value":"d0000000-0000-4000-8000-000000000004"},
+    {"name":"Pending cannot supply a selected major", "schema":"PendingHeartbeatRequest", "field":"protocolVersion", "value":"1"},
+    {"name":"Pending cannot report applied revision even as null", "schema":"PendingHeartbeatRequest", "field":"appliedRevision", "value":null},
+    {"name":"Pending cannot report clock quality", "schema":"PendingHeartbeatRequest", "field":"clockQuality", "value":"SYNCED"},
+    {"name":"Pending cannot report sample quality", "schema":"PendingHeartbeatRequest", "field":"sampleQuality", "value":"VALID"},
+    {"name":"Pending cannot send enrollment credentials in a report", "schema":"PendingHeartbeatRequest", "field":"inviteToken", "value":"fixture-only-not-a-credential"},
+    {"name":"Pending cannot use the former offer", "schema":"PendingHeartbeatRequest", "field":"offer", "value":{"supportedProtocolVersions":["1"],"capabilities":{"protocols":[]}}},
+    {"name":"Assigned cannot use the former offer", "schema":"AssignedHeartbeatRequest", "field":"offer", "value":{"supportedProtocolVersions":["1"],"capabilities":{"protocols":[]}}},
+    {"name":"Assigned cannot use numeric generation", "schema":"AssignedHeartbeatRequest", "field":"generation", "value":9},
+    {"name":"Assigned cannot read the monitoring version as the selected major", "schema":"AssignedHeartbeatRequest", "field":"protocolVersion", "value":"3"},
+    {"name":"Assigned cannot self-assert permission", "schema":"AssignedHeartbeatRequest", "field":"authorized", "value":true},
+    {"name":"Assigned cannot self-assert a role", "schema":"AssignedHeartbeatRequest", "field":"role", "value":"REAL"},
+    {"name":"Assigned cannot submit ACK proof in a heartbeat", "schema":"AssignedHeartbeatRequest", "field":"verifiedAt", "value":"2026-12-24T00:01:00Z"},
+    {"name":"Assigned cannot publish an effective revision in a heartbeat", "schema":"AssignedHeartbeatRequest", "field":"effectiveRevision", "value":"1"},
+    {"name":"Assigned cannot publish route health in a heartbeat", "schema":"AssignedHeartbeatRequest", "field":"health", "value":"UP"}
+  ]
+}

@@ -1,0 +1,606 @@
+{
+  "contractVersion": "1.0.0",
+  "moveOperation": "move-failed-after-fence",
+  "issuedGenerations": [
+    "8",
+    "9"
+  ],
+  "priorCredentialRefs": [
+    "revoked-source-join-ref",
+    "staged-target-join-ref"
+  ],
+  "targetAssignmentId": "c7000000-0000-4000-8000-000000000023",
+  "reservationCandidate": {
+    "generation": "10",
+    "credential": {
+      "ref": "forward-target-join-ref",
+      "nodeId": "c7000000-0000-4000-8000-000000000014",
+      "chainId": "c7000000-0000-4000-8000-000000000002",
+      "assignmentId": "c7000000-0000-4000-8000-000000000023",
+      "generation": "10"
+    }
+  },
+  "cases": [
+    {
+      "name": "reserve-without-activation",
+      "phase": "PLAN",
+      "action": "reserve",
+      "reservation": {},
+      "evidence": [
+        "cas",
+        "currentScope"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "RESERVED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "reserve-with-cas-and-scope-alone-does-not-advance",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "reserve-cannot-advance-with-a-fresh-generation-but-no-credential",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "reservation": {"credential": null},
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "reserve-cannot-reuse-an-issued-generation-even-with-a-matching-credential",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "reservation": {"generation": "9", "credential": {"generation": "9"}},
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "reserve-cannot-reuse-an-old-credential-even-at-a-fresh-generation",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "reservation": {"credential": {"ref": "staged-target-join-ref"}},
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "reserve-needs-a-credential-bound-to-the-target-generation",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "reservation": {"credential": {"generation": "9"}},
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "reserve-cannot-use-a-credential-bound-to-a-foreign-chain",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "reservation": {"credential": {"chainId": "c7000000-0000-4000-8000-000000000001"}},
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "reserve-cannot-use-a-credential-bound-to-another-assignment",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "reservation": {"credential": {"assignmentId": "c7000000-0000-4000-8000-000000000021"}},
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "reserve-cannot-use-a-credential-bound-to-another-node",
+      "phase": "PLAN",
+      "action": "reserve",
+      "evidence": ["cas", "currentScope"],
+      "sourceActive": true,
+      "reservation": {"credential": {"nodeId": "c7000000-0000-4000-8000-000000000034"}},
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "stage-disabled-target",
+      "phase": "RESERVED",
+      "action": "stage",
+      "evidence": [
+        "targetStaged",
+        "targetNoListener"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "STAGED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "cannot-stage-target-that-already-listens",
+      "phase": "RESERVED",
+      "action": "stage",
+      "evidence": [
+        "targetStaged"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "source-replacement-first-verified-and-published",
+      "phase": "STAGED",
+      "action": "replace",
+      "sourcePublished": true,
+      "evidence": [
+        "replacementApplied",
+        "replacementProbed",
+        "sourcePublishedReplacement"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "SOURCE_REPLACED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "unpublished-source-can-use-verified-replacement-without-publication-switch",
+      "phase": "STAGED",
+      "action": "replace",
+      "sourceActive": true,
+      "sourcePublished": false,
+      "evidence": ["replacementApplied", "replacementProbed"],
+      "expected": {"phase": "SOURCE_REPLACED", "status": "RUNNING"}
+    },
+    {
+      "name": "published-active-source-requires-verified-publication-switch",
+      "phase": "STAGED",
+      "action": "replace",
+      "sourceActive": true,
+      "sourcePublished": true,
+      "evidence": ["replacementApplied", "replacementProbed"],
+      "expected": {"code": "CONFLICT"}
+    },
+    {
+      "name": "source-replacement-joined-is-not-enough",
+      "phase": "STAGED",
+      "action": "replace",
+      "sourcePublished": false,
+      "evidence": [
+        "replacementApplied"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "active-source-cannot-stop-before-replacement",
+      "phase": "STAGED",
+      "action": "stop",
+      "evidence": [
+        "sourceStopped"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "standby-source-skips-replacement",
+      "phase": "STAGED",
+      "action": "stop",
+      "evidence": [
+        "sourceStopped"
+      ],
+      "sourceActive": false,
+      "expected": {
+        "phase": "SOURCE_STOPPED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "active-source-proof-of-stop",
+      "phase": "SOURCE_REPLACED",
+      "action": "stop",
+      "evidence": [
+        "sourceStopped"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "SOURCE_STOPPED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "timeout-not-stop-proof-quarantine",
+      "phase": "SOURCE_REPLACED",
+      "action": "stop",
+      "evidence": [
+        "sourceHeartbeatLost"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "SOURCE_REPLACED",
+        "status": "QUARANTINED",
+        "code": "UNTRUSTED_SNAPSHOT"
+      }
+    },
+    {
+      "name": "source-fence-needs-both-revocation-and-local-restart-guard",
+      "phase": "SOURCE_STOPPED",
+      "action": "fence",
+      "evidence": [
+        "sourceRevoked",
+        "sourceRestartBlocked",
+        "revocationVerified"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "SOURCE_FENCED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "deleted-membership-alone-not-a-fence",
+      "phase": "SOURCE_STOPPED",
+      "action": "fence",
+      "evidence": [
+        "sourceRevoked"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "SOURCE_STOPPED",
+        "status": "QUARANTINED",
+        "code": "UNTRUSTED_SNAPSHOT"
+      }
+    },
+    {
+      "name": "cannot-start-target-before-source-fence",
+      "phase": "SOURCE_STOPPED",
+      "action": "apply",
+      "evidence": [
+        "targetAppliedAck"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "no-local-applied-ack-after-source-fence",
+      "phase": "SOURCE_FENCED",
+      "action": "apply",
+      "evidence": [],
+      "sourceActive": true,
+      "expected": {
+        "phase": "SOURCE_FENCED",
+        "status": "QUARANTINED",
+        "code": "UNAVAILABLE"
+      }
+    },
+    {
+      "name": "target-apply-after-fence",
+      "phase": "SOURCE_FENCED",
+      "action": "apply",
+      "evidence": [
+        "targetAppliedAck"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "TARGET_APPLIED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "target-ack-without-independent-probe",
+      "phase": "TARGET_APPLIED",
+      "action": "verify",
+      "evidence": [
+        "targetEgressVerified"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "TARGET_APPLIED",
+        "status": "QUARANTINED",
+        "code": "UNTRUSTED_SNAPSHOT"
+      }
+    },
+    {
+      "name": "target-applied-and-independently-verified",
+      "phase": "TARGET_APPLIED",
+      "action": "verify",
+      "evidence": [
+        "independentTargetProbes",
+        "targetEgressVerified"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "TARGET_VERIFIED",
+        "status": "RUNNING"
+      }
+    },
+    {
+      "name": "commit-does-not-activate-target",
+      "phase": "TARGET_VERIFIED",
+      "action": "commit",
+      "evidence": [
+        "cas",
+        "currentScope"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "COMMITTED",
+        "status": "SUCCEEDED",
+        "targetActivation": "STANDBY"
+      }
+    },
+    {
+      "name": "stale-cas-before-commit",
+      "phase": "TARGET_VERIFIED",
+      "action": "commit",
+      "evidence": [
+        "currentScope"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "name": "lost-scope-before-commit",
+      "phase": "TARGET_VERIFIED",
+      "action": "commit",
+      "evidence": [
+        "cas"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "code": "SCOPE_DENIED"
+      }
+    },
+    {
+      "name": "abort-before-stop-cleans-staged-target",
+      "phase": "STAGED",
+      "action": "abort",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "sourceStillAuthorized",
+        "targetNoListener",
+        "stagedCredentialRevoked"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "phase": "STAGED",
+        "status": "CANCELLED",
+        "targetReservationReleased": true
+      }
+    },
+    {
+      "name": "cannot-abort-with-unproven-source-state",
+      "phase": "STAGED",
+      "action": "abort",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "sourceStillAuthorized",
+        "targetNoListener",
+        "stagedCredentialRevoked"
+      ],
+      "sourceActive": true,
+      "state": "QUARANTINED",
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "cannot-abort-after-stop",
+      "phase": "SOURCE_STOPPED",
+      "action": "abort",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "sourceStillAuthorized",
+        "targetNoListener",
+        "stagedCredentialRevoked"
+      ],
+      "sourceActive": true,
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "cannot-abort-with-stale-operation-revision",
+      "phase": "STAGED",
+      "action": "abort",
+      "evidence": ["currentScope", "sourceStillAuthorized", "targetNoListener", "stagedCredentialRevoked"],
+      "sourceActive": true,
+      "expected": {"code": "STALE_REVISION"}
+    },
+    {
+      "name": "guarded-retry-from-last-durable-milestone",
+      "phase": "SOURCE_FENCED",
+      "action": "retry",
+      "state": "PAUSED",
+      "evidence": ["cas", "currentScope", "resumeSafe", "sourceFenceStillValid"],
+      "sourceActive": true,
+      "expected": {"phase": "SOURCE_FENCED", "status": "RUNNING"}
+    },
+    {
+      "name": "retry-cannot-move-past-uncertain-source-fence",
+      "phase": "SOURCE_FENCED",
+      "action": "retry",
+      "state": "PAUSED",
+      "evidence": ["cas", "currentScope", "resumeSafe"],
+      "sourceActive": true,
+      "expected": {"phase": "SOURCE_FENCED", "status": "QUARANTINED", "code": "UNTRUSTED_SNAPSHOT"}
+    },
+    {
+      "name": "rollback-from-fence-is-new-op-and-generation",
+      "phase": "SOURCE_FENCED",
+      "action": "rollback",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "priorOperationQuiesced",
+        "targetStoppedOrNeverStarted",
+        "targetRevoked",
+        "targetRestartBlocked"
+      ],
+      "sourceActive": true,
+      "state": "QUARANTINED",
+      "rollback": {
+        "operation": "rollback-is-new-operation",
+        "generation": "10",
+        "credentialRef": "fresh-source-join-ref"
+      },
+      "expected": {
+        "operationId": "c7000000-0000-4000-8000-000000000052",
+        "phase": "PLAN",
+        "generation": "10"
+      }
+    },
+    {
+      "name": "quarantine-alone-does-not-prove-prior-operation-quiesced-for-rollback",
+      "phase": "SOURCE_FENCED",
+      "action": "rollback",
+      "state": "QUARANTINED",
+      "sourceActive": true,
+      "evidence": ["cas", "currentScope", "targetStoppedOrNeverStarted", "targetRevoked", "targetRestartBlocked"],
+      "rollback": {"operation": "rollback-is-new-operation", "generation": "10", "credentialRef": "fresh-source-join-ref"},
+      "expected": {"phase": "SOURCE_FENCED", "status": "QUARANTINED", "code": "UNTRUSTED_SNAPSHOT"}
+    },
+    {
+      "name": "paused-state-does-not-prove-prior-operation-quiesced-for-rollback",
+      "phase": "SOURCE_FENCED",
+      "action": "rollback",
+      "state": "PAUSED",
+      "sourceActive": true,
+      "evidence": ["cas", "currentScope", "targetStoppedOrNeverStarted", "targetRevoked", "targetRestartBlocked"],
+      "rollback": {"operation": "rollback-is-new-operation", "generation": "10", "credentialRef": "fresh-source-join-ref"},
+      "expected": {"phase": "SOURCE_FENCED", "status": "QUARANTINED", "code": "UNTRUSTED_SNAPSHOT"}
+    },
+    {
+      "name": "unproven-rollback-does-not-rewrite-a-committed-operation",
+      "phase": "COMMITTED",
+      "action": "rollback",
+      "state": "SUCCEEDED",
+      "sourceActive": true,
+      "evidence": ["cas", "currentScope", "targetStoppedOrNeverStarted", "targetRevoked", "targetRestartBlocked"],
+      "rollback": {"operation": "rollback-is-new-operation", "generation": "10", "credentialRef": "fresh-source-join-ref"},
+      "expected": {"code": "UNTRUSTED_SNAPSHOT"}
+    },
+    {
+      "name": "rollback-cannot-reuse-operation",
+      "phase": "SOURCE_FENCED",
+      "action": "rollback",
+      "state": "QUARANTINED",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "priorOperationQuiesced",
+        "targetStoppedOrNeverStarted",
+        "targetRevoked",
+        "targetRestartBlocked"
+      ],
+      "sourceActive": true,
+      "rollback": {
+        "operation": "move-failed-after-fence",
+        "generation": "10",
+        "credentialRef": "fresh-source-join-ref"
+      },
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "rollback-cannot-reuse-target-reserved-generation",
+      "phase": "SOURCE_FENCED",
+      "action": "rollback",
+      "state": "QUARANTINED",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "priorOperationQuiesced",
+        "targetStoppedOrNeverStarted",
+        "targetRevoked",
+        "targetRestartBlocked"
+      ],
+      "sourceActive": true,
+      "rollback": {
+        "operation": "rollback-is-new-operation",
+        "generation": "9",
+        "credentialRef": "fresh-source-join-ref"
+      },
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "rollback-cannot-restore-revoked-source-credential",
+      "phase": "SOURCE_FENCED",
+      "action": "rollback",
+      "state": "QUARANTINED",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "priorOperationQuiesced",
+        "targetStoppedOrNeverStarted",
+        "targetRevoked",
+        "targetRestartBlocked"
+      ],
+      "sourceActive": true,
+      "rollback": {
+        "operation": "rollback-is-new-operation",
+        "generation": "10",
+        "credentialRef": "revoked-source-join-ref"
+      },
+      "expected": {
+        "code": "CONFLICT"
+      }
+    },
+    {
+      "name": "rollback-cannot-start-with-target-still-uncertain",
+      "phase": "TARGET_APPLIED",
+      "action": "rollback",
+      "state": "QUARANTINED",
+      "evidence": [
+        "cas",
+        "currentScope",
+        "priorOperationQuiesced",
+        "targetRevoked"
+      ],
+      "sourceActive": true,
+      "rollback": {
+        "operation": "rollback-is-new-operation",
+        "generation": "10",
+        "credentialRef": "fresh-source-join-ref"
+      },
+      "expected": {
+        "phase": "TARGET_APPLIED",
+        "status": "QUARANTINED",
+        "code": "UNTRUSTED_SNAPSHOT"
+      }
+    },
+    {
+      "name": "ordinary-resume-cannot-revive-fenced-quarantined-operation",
+      "phase": "SOURCE_FENCED",
+      "action": "apply",
+      "evidence": [
+        "targetAppliedAck"
+      ],
+      "sourceActive": true,
+      "state": "QUARANTINED",
+      "expected": {
+        "code": "CONFLICT"
+      }
+    }
+  ]
+}

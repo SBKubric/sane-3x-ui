@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.sane-3x-ui.invalid/fleet/contracts/v1/ct/topology.schema.json",
+  "title": "Fleet managed v1 CT topology and assignments",
+  "not": {},
+  "$defs": {
+    "Role": {"enum": ["REAL", "BRIDGE", "EDGE"]},
+    "Activation": {"enum": ["ACTIVE", "STANDBY"]},
+    "ChainStatus": {"enum": ["DRAFT", "PROVISIONING", "READY", "PUBLISHED", "DRAINING", "RETIRED"]},
+    "AssignmentStatus": {"enum": ["RESERVED", "PREPARING", "JOINED", "APPLYING", "VERIFIED", "ACTIVE", "DRAINING", "FENCED", "RELEASED"]},
+    "TrafficProtocol": {"enum": ["VLESS", "AWG", "WG"]},
+    "TrafficProtocols": {
+      "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/TrafficProtocol"}
+    },
+    "NodeIds": {
+      "type": "array", "uniqueItems": true,
+      "items": {"$ref": "../common.schema.json#/$defs/NodeId"}
+    },
+    "Capacity": {
+      "type": "object", "additionalProperties": false, "required": ["upBps", "downBps"],
+      "properties": {
+        "upBps": {"$ref": "../common.schema.json#/$defs/UnsignedDecimal"},
+        "downBps": {"$ref": "../common.schema.json#/$defs/UnsignedDecimal"}
+      }
+    },
+    "DesiredFields": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "expectedRegion", "realNodeId", "bridgeNodeIds", "activeEdgeNodeId", "standbyEdgeNodeIds", "protocols", "capacity"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "expectedRegion": {"type": "string", "minLength": 1, "description": "Operator intent, not verified country."},
+        "realNodeId": {"$ref": "../common.schema.json#/$defs/NodeId"},
+        "bridgeNodeIds": {"$ref": "#/$defs/NodeIds", "description": "Ordered from edge toward real."},
+        "activeEdgeNodeId": {"oneOf": [{"$ref": "../common.schema.json#/$defs/NodeId"}, {"type": "null"}]},
+        "standbyEdgeNodeIds": {"$ref": "#/$defs/NodeIds"},
+        "protocols": {"$ref": "#/$defs/TrafficProtocols", "minItems": 1},
+        "capacity": {"$ref": "#/$defs/Capacity"}
+      }
+    },
+    "NewDesired": {
+      "allOf": [{"$ref": "#/$defs/DesiredFields"}],
+      "properties": {
+        "bridgeNodeIds": {"minItems": 1},
+        "activeEdgeNodeId": {"$ref": "../common.schema.json#/$defs/NodeId"}
+      }
+    },
+    "DesiredUpdate": {
+      "type": "object", "additionalProperties": false, "required": ["expectedRevision", "desired"],
+      "properties": {
+        "expectedRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "desired": {"$ref": "#/$defs/NewDesired"}
+      }
+    },
+    "Chain": {
+      "type": "object", "additionalProperties": false,
+      "required": ["chainId", "topologyMode", "status", "desired", "desiredRevision", "effectiveRevision", "publishedRevision"],
+      "properties": {
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "topologyMode": {"enum": ["MANAGED", "LEGACY_ADOPTED"], "description": "Server-owned provenance; never a client bypass flag."},
+        "status": {"$ref": "#/$defs/ChainStatus"},
+        "desired": {"$ref": "#/$defs/DesiredFields"},
+        "desiredRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "effectiveRevision": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Revision"}, {"type": "null"}]},
+        "publishedRevision": {"oneOf": [{"$ref": "../common.schema.json#/$defs/Revision"}, {"type": "null"}]}
+      },
+      "allOf": [
+        {"if": {"properties": {"topologyMode": {"const": "MANAGED"}}}, "then": {"properties": {"desired": {"$ref": "#/$defs/NewDesired"}}}},
+        {"if": {"properties": {"status": {"enum": ["READY", "PUBLISHED"]}}}, "then": {"properties": {"effectiveRevision": {"type": "string"}}}},
+        {"if": {"properties": {"status": {"const": "PUBLISHED"}}}, "then": {"properties": {"publishedRevision": {"type": "string"}}}}
+      ]
+    },
+    "ValidationResult": {
+      "type": "object", "additionalProperties": false,
+      "required": ["chainId", "desiredRevision", "blockers", "warnings"],
+      "properties": {
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "desiredRevision": {"$ref": "../common.schema.json#/$defs/Revision"},
+        "blockers": {"type": "array", "items": {"$ref": "../common.schema.json#/$defs/FieldError"}},
+        "warnings": {"type": "array", "items": {"$ref": "../common.schema.json#/$defs/FieldError"}}
+      }
+    },
+    "OwnRouteFields": {
+      "type": "object",
+      "required": ["assignmentId", "generation", "role", "activation", "position", "nextHop"],
+      "properties": {
+        "assignmentId": {"$ref": "../common.schema.json#/$defs/AssignmentId"},
+        "generation": {"$ref": "../common.schema.json#/$defs/Generation"},
+        "role": {"$ref": "#/$defs/Role"},
+        "activation": {"oneOf": [{"$ref": "#/$defs/Activation"}, {"type": "null"}]},
+        "position": {"type": ["integer", "null"], "minimum": 0, "description": "Zero-based bridge index from edge toward real, not a local ID."},
+        "nextHop": {"oneOf": [{"$ref": "../common.schema.json#/$defs/NodeId"}, {"type": "null"}], "description": "Immediate next-hop node identity in the same chain, or null for real."}
+      },
+      "allOf": [
+        {"if": {"properties": {"role": {"const": "EDGE"}}}, "then": {"properties": {"activation": {"$ref": "#/$defs/Activation"}}}, "else": {"properties": {"activation": {"type": "null"}}}},
+        {"if": {"properties": {"role": {"const": "BRIDGE"}}}, "then": {"properties": {"position": {"type": "integer"}}}, "else": {"properties": {"position": {"type": "null"}}}},
+        {"if": {"properties": {"role": {"const": "REAL"}}}, "then": {"properties": {"nextHop": {"type": "null"}}}, "else": {"properties": {"nextHop": {"type": "string"}}}}
+      ]
+    },
+    "Assignment": {
+      "type": "object", "unevaluatedProperties": false,
+      "allOf": [{"$ref": "#/$defs/OwnRouteFields"}],
+      "required": ["nodeId", "chainId", "status", "localHopId"],
+      "properties": {
+        "nodeId": {"$ref": "../common.schema.json#/$defs/NodeId"},
+        "chainId": {"$ref": "../common.schema.json#/$defs/ChainId"},
+        "status": {"$ref": "#/$defs/AssignmentStatus"},
+        "localHopId": {"oneOf": [{"$ref": "../common.schema.json#/$defs/UnsignedDecimal"}, {"type": "null"}], "description": "Local real-panel registry reference only, never a fleet/cache/ACK key."}
+      }
+    }
+  }
+}
