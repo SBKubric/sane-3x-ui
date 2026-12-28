@@ -13,10 +13,15 @@ func TestServiceLoadsCoreBootstrapAndOperationLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := svc.MigrationPlan()
-	if len(plan) != 2 {
-		t.Fatalf("got %d registrations; want bootstrap and operation log", len(plan))
+	if len(plan) != 6 {
+		t.Fatalf("got %d registrations; want core, operations, enrollment, accounting, usage and unlimited usage", len(plan))
 	}
-	for i, m := range plan {
+	for i, m := range plan[3:] {
+		if m.Version != 200+i || m.Owner != "E07" || m.Package != "fleet/internal/accounting" || m.Schema != "fleet_accounting" {
+			t.Fatalf("unexpected accounting registration at offset %d", i)
+		}
+	}
+	for i, m := range plan[:3] {
 		if m.Version != i+1 || m.Owner != "E02" || m.Package != "fleet/internal/control" || m.Schema != "fleet_core" {
 			t.Fatalf("unexpected registration at position %d: %d %s %s %s", i, m.Version, m.Owner, m.Package, m.Schema)
 		}
@@ -29,9 +34,14 @@ func TestServiceLoadsCoreBootstrapAndOperationLog(t *testing.T) {
 			t.Fatalf("operation log migration lacks %s table", table)
 		}
 	}
-	plan[0].Version, plan[1].Version = 0, 0
-	if actual := svc.MigrationPlan(); actual[0].Version != 1 || actual[1].Version != 2 {
-		t.Fatal("caller changed the service migration plan")
+	for i := range plan {
+		plan[i].Version = 0
+	}
+	actual := svc.MigrationPlan()
+	for i, want := range []int{1, 2, 3, 200, 201, 202} {
+		if actual[i].Version != want {
+			t.Fatalf("caller changed the service migration plan at %d", i)
+		}
 	}
 }
 
