@@ -34,8 +34,8 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		const state = `SELECT version, encode(sha256, 'hex'), xmin, ctid, applied_at FROM fleet_core.schema_migrations ORDER BY version;`
 		before := pg.must(t, db, state)
 		rows := strings.Split(before, "\n")
-		if len(rows) != 2 || len(plan) != 2 || plan[1].Version != 2 {
-			t.Fatalf("expected exactly registrations and ledger rows 0001 and 0002; got %q", before)
+		if len(rows) != 6 || len(plan) != 6 || plan[1].Version != 2 || plan[2].Version != 3 || plan[3].Version != 200 || plan[4].Version != 201 || plan[5].Version != 202 {
+			t.Fatalf("expected ledger rows 1,2,3,200,201,202; got %q", before)
 		}
 		for i, m := range plan {
 			if !strings.HasPrefix(rows[i], fmt.Sprintf("%d|%x|", m.Version, sha256.Sum256([]byte(m.SQL)))) {
@@ -50,12 +50,11 @@ func TestPostgres17Bootstrap(t *testing.T) {
 			t.Fatalf("repeat changed ledger: %q -> %q", before, after)
 		}
 
-		changed := core
-		changed.SQL += "\n-- byte-level drift even though DDL is unchanged"
-		pg.wantError(t, db, fixtureScript(t, changed, plan[1]), "fleet_core migration 1 checksum mismatch")
-		changed = plan[1]
-		changed.SQL += "\n-- byte-level drift even though DDL is unchanged"
-		pg.wantError(t, db, fixtureScript(t, core, changed), "fleet_core migration 2 checksum mismatch")
+		for i, m := range plan {
+			changed := append([]Migration(nil), plan...)
+			changed[i].SQL += "\n-- byte-level drift even though DDL is unchanged"
+			pg.wantError(t, db, fixtureScript(t, changed...), fmt.Sprintf("fleet_core migration %d checksum mismatch", m.Version))
+		}
 		if after := pg.must(t, db, state); after != before {
 			t.Fatalf("rejected migration changed ledger: %q -> %q", before, after)
 		}
@@ -70,8 +69,129 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		if after := pg.must(t, db, first); before == "" || after != before {
 			t.Fatalf("upgrade changed the 0001 record: %q -> %q", before, after)
 		}
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2}" {
-			t.Fatalf("upgrade ledger has %q; want {1,2}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,200,201,202}" {
+			t.Fatalf("upgrade ledger has %q; want {1,2,3,200,201,202}", got)
+		}
+	})
+
+	t.Run("upgrade_from_0001_0002_0200", func(t *testing.T) {
+		if len(plan) != 6 {
+			t.Fatal("missing enrollment or usage registration")
+		}
+		db := pg.createDB(t, "fleet_upgrade_usage")
+		previous := fixtureScript(t, plan[0], plan[1], plan[3])
+		pg.must(t, db, previous)
+		const history = `SELECT version,sha256,xmin,ctid,applied_at FROM fleet_core.schema_migrations WHERE version IN (1,2,200) ORDER BY version;`
+		before := pg.must(t, db, history)
+		bad := append([]Migration(nil), plan...)
+		bad[4].SQL += "\nSELECT 1 / 0;"
+		pg.wantError(t, db, fixtureScript(t, bad...), "division by zero")
+		if got := pg.must(t, db, `SELECT to_regclass('fleet_core.node') IS NULL AND to_regclass('fleet_core.agent') IS NULL AND to_regclass('fleet_accounting.usage_cursor') IS NULL AND to_regclass('fleet_accounting.usage_event') IS NULL, array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "t|{1,2,200}" {
+			t.Fatalf("failed 0201 did not roll back both owners: %s", got)
+		}
+		pg.must(t, db, script)
+		if got := pg.must(t, db, `SELECT to_regclass('fleet_core.node') IS NOT NULL AND to_regclass('fleet_core.agent') IS NOT NULL AND to_regclass('fleet_accounting.usage_cursor') IS NOT NULL AND to_regclass('fleet_accounting.usage_event') IS NOT NULL, array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "t|{1,2,3,200,201,202}" {
+			t.Fatalf("missing upgraded state: %s", got)
+		}
+		pg.wantError(t, db, previous, "unknown applied fleet_core migration 3")
+		pg.must(t, db, script)
+		if before == "" || before != pg.must(t, db, history) {
+			t.Fatal("upgrade rewrote an existing migration")
+		}
+	})
+
+	t.Run("unlimited_upgrade_rollback_and_retry", func(t *testing.T) {
+		if len(plan) != 6 || plan[5].Version != 202 {
+			t.Fatal("missing registered 0202")
+		}
+		db := pg.createDB(t, "fleet_upgrade_unlimited")
+		previous := fixtureScript(t, plan[:5]...)
+		pg.must(t, db, previous)
+		const history = `SELECT version, encode(sha256, 'hex'), xmin, ctid, applied_at FROM fleet_core.schema_migrations ORDER BY version;`
+		const schema = `SELECT
+    (SELECT attnotnull FROM pg_attribute WHERE attrelid = 'fleet_accounting.ledger'::regclass AND attname = 'quota'),
+    (SELECT attnotnull FROM pg_attribute WHERE attrelid = 'fleet_accounting.usage_event'::regclass AND attname = 'grant_id'),
+    EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'fleet_accounting.ledger'::regclass AND conname = 'ledger_unlimited_no_holds'),
+    to_regprocedure('fleet_accounting.open_unlimited_ledger(uuid,bigint,bigint)') IS NOT NULL;`
+		const routines = `SELECT oid, pg_get_functiondef(oid), proacl FROM pg_proc WHERE oid IN (
+    'fleet_accounting.open_ledger(uuid,bigint,bigint,bigint)'::regprocedure,
+    'fleet_accounting.claim_bytes(uuid,uuid,uuid,uuid,bigint,uuid,uuid,bigint,bigint,bigint,bigint,boolean,bigint,bigint)'::regprocedure,
+    'fleet_accounting.apply_usage(uuid,uuid,uuid,bigint,uuid,bigint,jsonb)'::regprocedure) ORDER BY oid;`
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,200,201}" {
+			t.Fatalf("unexpected starting ledger versions: %s", got)
+		}
+		if got := pg.must(t, db, schema); got != "t|t|f|f" {
+			t.Fatalf("unexpected 0201 schema: %s", got)
+		}
+		before, beforeRoutines := pg.must(t, db, history), pg.must(t, db, routines)
+
+		broken := append([]Migration(nil), plan...)
+		broken[5].SQL += "\nSELECT 1 / 0;"
+		pg.wantError(t, db, fixtureScript(t, broken...), "division by zero")
+		if got := pg.must(t, db, schema); got != "t|t|f|f" {
+			t.Fatalf("failed 0202 left schema changes: %s", got)
+		}
+		if pg.must(t, db, history) != before || pg.must(t, db, routines) != beforeRoutines {
+			t.Fatal("failed 0202 changed migration history or replaced a routine")
+		}
+
+		pg.must(t, db, script)
+		if got := pg.must(t, db, schema); got != "f|f|t|t" {
+			t.Fatalf("missing 0202 schema after retry: %s", got)
+		}
+		after := pg.must(t, db, history)
+		added, ok := strings.CutPrefix(after, before+"\n")
+		if !ok || strings.Contains(added, "\n") || !strings.HasPrefix(added, fmt.Sprintf("202|%x|", sha256.Sum256([]byte(plan[5].SQL)))) {
+			t.Fatalf("upgrade did not append exactly the 0202 checksum record: %q", after)
+		}
+		afterRoutines := pg.must(t, db, routines)
+		if afterRoutines == beforeRoutines {
+			t.Fatal("upgrade did not replace the accounting routines")
+		}
+		pg.wantError(t, db, previous, "unknown applied fleet_core migration 202")
+		pg.must(t, db, script)
+		if pg.must(t, db, history) != after || pg.must(t, db, routines) != afterRoutines || pg.must(t, db, schema) != "f|f|t|t" {
+			t.Fatal("rejected downgrade or current repeat changed 0202 state")
+		}
+	})
+
+	t.Run("accounting_upgrade_rollback_and_retry", func(t *testing.T) {
+		if len(plan) != 6 || plan[3].Version != 200 {
+			t.Fatal("missing accounting migration in registered plan")
+		}
+		db := pg.createDB(t, "fleet_upgrade_accounting")
+		pg.must(t, db, fixtureScript(t, plan[:2]...))
+		const earlier = `SELECT version, sha256, xmin, ctid, applied_at FROM fleet_core.schema_migrations WHERE version IN (1,2) ORDER BY version;`
+		before := pg.must(t, db, earlier)
+		broken := plan[3]
+		broken.SQL += "\nSELECT 1 / 0;"
+		pg.wantError(t, db, fixtureScript(t, core, plan[1], broken), "division by zero")
+		if got := pg.must(t, db, `SELECT to_regnamespace('fleet_accounting') IS NULL, array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "t|{1,2}" {
+			t.Fatalf("failed accounting upgrade left partial state: %s", got)
+		}
+		pg.must(t, db, script)
+		if after := pg.must(t, db, earlier); before == "" || before != after {
+			t.Fatal("accounting upgrade rewrote core history")
+		}
+		if got := pg.must(t, db, `SELECT array_agg(tablename ORDER BY tablename) FROM pg_catalog.pg_tables WHERE schemaname='fleet_accounting';`); got != "{byte_grant,ledger,usage_cursor,usage_event}" {
+			t.Fatalf("accounting tables after retry: %s", got)
+		}
+		const open = `SELECT fleet_accounting.open_ledger('10000000-0000-4000-8000-000000000001', 8, 100, 10);`
+		if got := pg.must(t, db, open); got != "ok" {
+			t.Fatalf("registered accounting function returned %s", got)
+		}
+		pg.must(t, db, script)
+		if got := pg.must(t, db, `SELECT quota, spent, reserved, quarantined FROM fleet_accounting.ledger;`); got != "100|10|0|0" {
+			t.Fatalf("repeat changed accounting state: %s", got)
+		}
+	})
+
+	t.Run("untracked_accounting_schema_is_not_adopted", func(t *testing.T) {
+		db := pg.createDB(t, "fleet_existing_accounting")
+		pg.must(t, db, `CREATE SCHEMA fleet_accounting; CREATE TABLE fleet_accounting.preexisting (id int);`)
+		pg.wantError(t, db, script, `schema "fleet_accounting" already exists`)
+		if got := pg.must(t, db, `SELECT to_regclass('fleet_accounting.preexisting') IS NOT NULL AND to_regnamespace('fleet_core') IS NULL;`); got != "t" {
+			t.Fatal("untracked accounting conflict left partial bootstrap")
 		}
 	})
 
@@ -107,8 +227,8 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		if t.Failed() {
 			return
 		}
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2}" {
-			t.Fatalf("parallel bootstrap recorded %q; want {1,2}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,200,201,202}" {
+			t.Fatalf("parallel bootstrap recorded %q; want {1,2,3,200,201,202}", got)
 		}
 	})
 
@@ -121,15 +241,15 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		}
 		release()
 		pg.must(t, db, script)
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2}" {
-			t.Fatalf("retry after lock timeout recorded %q; want {1,2}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,200,201,202}" {
+			t.Fatalf("retry after lock timeout recorded %q; want {1,2,3,200,201,202}", got)
 		}
 	})
 
 	t.Run("failed_batch_rolls_back_and_retries", func(t *testing.T) {
 		db := pg.createDB(t, "fleet_retry")
 		next := core
-		next.Version = 3
+		next.Version = 99
 		next.SQL = `CREATE TABLE fleet_core.retry_probe (message text);
 INSERT INTO fleet_core.retry_probe VALUES ('$fleet_sql_0$ $fleet_bootstrap_0$ ''quoted''');`
 		broken := next
@@ -139,13 +259,13 @@ INSERT INTO fleet_core.retry_probe VALUES ('$fleet_sql_0$ $fleet_bootstrap_0$ ''
 			t.Fatal("failed transaction left the fleet_core schema (ledger and DDL were not rolled back)")
 		}
 		pg.must(t, db, fixtureScript(t, next, plan[1], core))
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3}" {
-			t.Fatalf("retry ledger has %q; want {1,2,3}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,99}" {
+			t.Fatalf("retry ledger has %q; want {1,2,99}", got)
 		}
 		if got := pg.must(t, db, `SELECT message FROM fleet_core.retry_probe;`); got != "$fleet_sql_0$ $fleet_bootstrap_0$ 'quoted'" {
 			t.Fatalf("retry SQL was not executed intact: %q", got)
 		}
-		pg.wantError(t, db, script, "unknown applied fleet_core migration 3")
+		pg.wantError(t, db, script, "unknown applied fleet_core migration 99")
 	})
 
 	t.Run("untracked_schema_is_not_adopted", func(t *testing.T) {
