@@ -15,6 +15,78 @@ import (
 	"github.com/SBKubric/sane-3x-ui/fleet/managed/profile"
 )
 
+func TestMovingClockPreservesRuntimeVerificationTime(t *testing.T) {
+	for _, access := range []profile.Access{profile.Allow, profile.Deny} {
+		t.Run(string(access), func(t *testing.T) {
+			j := newJoint(t)
+			p, source := j.current("A"), j.agents["A"]
+			in, binding := source.intent, source.binding
+			if access == profile.Deny {
+				p.Kind, p.Access, p.ConfigRef = "TOMBSTONE", string(access), ""
+				p.Fence.OperationID = "cf000000-0000-4000-8000-000000000081"
+				p.Fence.DesiredRevision, p.Fence.ProfileGeneration, p.Fence.RevocationRevision = "22", "2", "12"
+				j.issue(p, in.ValidUntil)
+				in.Key, in.Access, in.Tombstone = profileKey(p.Scope, p.Fence, source.selection), access, true
+				binding = profile.ConfigBinding{}
+			}
+			// Use a separate run: the canonical EDGE probe in newJoint attests
+			// a fixed outcome and cannot be rebound to our new observation.
+			clock := in.IssuedAt.Add(time.Second)
+			now := func() time.Time {
+				clock = clock.Add(time.Nanosecond)
+				return clock
+			}
+			r := &localRuntime{digest: "fixture-moving-clock", issued: j.issued}
+			a, err := profile.NewAdapter(in.Key.Real, in.Key.Scope, source.selection.Selected, r, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var first profile.ProfileAck
+			var proof *profileack.VerifiedOutcome
+			var observed profileack.VerifiedOutcome
+			for i := range 2 {
+				if err := a.Stage(in, binding); err != nil {
+					t.Fatal(err)
+				}
+				if err := a.Apply(in.Key); err != nil {
+					t.Fatal(err)
+				}
+				ack, err := a.Verify(in.Key)
+				if err != nil || ack.EffectiveAccess != access || r.active != (access == profile.Allow) || r.outcome == nil {
+					t.Fatalf("Verify did not confirm %s: %v", access, err)
+				}
+				if !clock.After(r.outcome.VerifiedAt) {
+					t.Fatal("adapter did not read the clock after runtime confirmation")
+				}
+				if i == 0 {
+					first, proof, observed = ack, r.outcome, *r.outcome
+				} else if ack != first || r.outcome != proof || *r.outcome != observed {
+					t.Fatal("retry changed the ACK or the independent runtime proof")
+				}
+				e := j.descriptorEvidence(p, proof)
+				if access == profile.Deny {
+					if got, err := profileack.Accept(encode(t, ack), e); err != nil || got != nil {
+						t.Fatalf("Accept must accept the CE DENY ACK without a receipt: %v", err)
+					}
+				}
+				out, err := a.Export(in.Key)
+				if access == profile.Deny {
+					if out != (profile.DescriptorProfileAck{}) || !errors.Is(err, profile.ErrUnavailable) {
+						t.Fatalf("DENY exported a descriptor: %v", err)
+					}
+					continue
+				}
+				if err != nil || out.ProfileAck != first {
+					t.Fatalf("Export changed the verified ALLOW ACK: %v", err)
+				}
+				if got, err := profileack.Accept(encode(t, out), e); err != nil || got == nil || !got.VerifiedAt.Equal(observed.VerifiedAt) {
+					t.Fatalf("Accept must issue a CF receipt with the runtime verification time: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestACKMustMatchExactLocalOutcome(t *testing.T) {
 	j := newJoint(t)
 	p, a := j.current("A"), j.agents["A"]
@@ -211,8 +283,8 @@ func TestYearOneExpiryIsNotNull(t *testing.T) {
 		j.authority.Entitlement.ExpiresAt == nil || !j.authority.Entitlement.ExpiresAt.IsZero() {
 		t.Fatal("explicit year-one expiry must be present in both inputs")
 	}
-	runtime := &localRuntime{digest: "fixture-expired-local-outcome", issued: j.issued, now: a.runtime.now}
-	adapter, err := profile.NewAdapter(intent.Key.Real, intent.Key.Scope, a.selection.Selected, runtime, runtime.now)
+	runtime := &localRuntime{digest: "fixture-expired-local-outcome", issued: j.issued}
+	adapter, err := profile.NewAdapter(intent.Key.Real, intent.Key.Scope, a.selection.Selected, runtime, func() time.Time { return intent.IssuedAt.Add(time.Second) })
 	if err != nil {
 		t.Fatal(err)
 	}

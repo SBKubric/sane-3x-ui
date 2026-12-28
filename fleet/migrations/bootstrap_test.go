@@ -1,0 +1,155 @@
+package migrations
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestRegisteredBootstrapSQL(t *testing.T) {
+	plan := registeredBootstrapPlan(t)
+	want := []struct {
+		version int
+		path    string
+	}{
+		{1, "e02/0001_create_fleet_core.sql"},
+		{2, "e02/0002_create_operation_log.sql"},
+		{3, "e02/0003_neutral_enrollment.sql"},
+		{200, "e07/0200_create_accounting.sql"},
+		{201, "e07/0201_usage.sql"},
+		{202, "e07/0202_unlimited_usage.sql"},
+	}
+	if len(plan) != len(want) {
+		t.Fatalf("got %d registrations; want %d including E07 0202", len(plan), len(want))
+	}
+	for i, entry := range want {
+		data, err := os.ReadFile(entry.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := Migration{entry.version, "E02", "fleet/internal/control", "fleet_core", string(data)}
+		if entry.version >= 200 {
+			expected = Migration{entry.version, "E07", "fleet/internal/accounting", "fleet_accounting", string(data)}
+		}
+		if plan[i] != expected {
+			t.Fatalf("expected exact registration for %s at offset %d", entry.path, i)
+		}
+	}
+	candidate, err := os.ReadFile("../internal/accounting/pgstore/testdata/0202_unlimited_usage.candidate.sql")
+	if err != nil || plan[5].SQL != string(candidate) {
+		t.Fatalf("registered 0202 must match the E07 candidate byte for byte: %v", err)
+	}
+	sql, err := RegisteredBootstrapSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(sql, "BEGIN ISOLATION LEVEL READ COMMITTED;\n") || !strings.HasSuffix(sql, "\nCOMMIT;\n") {
+		t.Fatal("expected one explicit READ COMMITTED transaction")
+	}
+	if !strings.Contains(sql, "fleet_core.schema_migrations") {
+		t.Fatal("missing fleet_core bookkeeping")
+	}
+	last := -1
+	for _, migration := range plan {
+		offset := strings.Index(sql, migration.SQL)
+		if offset <= last || strings.Count(sql, migration.SQL) != 1 {
+			t.Fatalf("expected migration %04d exactly once in version order", migration.Version)
+		}
+		last = offset
+	}
+	if again, err := RegisteredBootstrapSQL(); err != nil || again != sql {
+		t.Fatalf("render is not deterministic: %v", err)
+	}
+}
+
+func TestBootstrapUsageRequiresAccountingBase(t *testing.T) {
+	plan := registeredBootstrapPlan(t)
+	core := plan[0]
+	base := Migration{200, "E07", "fleet/internal/accounting", "fleet_accounting", createAccountingSQL}
+	usage := Migration{201, "E07", "fleet/internal/accounting", "fleet_accounting", "SELECT 201;"}
+	if sql, err := renderBootstrapSQL([]Migration{core, base, usage}); err != nil || strings.Count(sql, usage.SQL) != 1 || strings.Index(sql, base.SQL) < 0 || strings.Index(sql, usage.SQL) < strings.Index(sql, base.SQL) {
+		t.Fatalf("expected ordered 0200 then 0201: %v", err)
+	}
+	other := usage
+	other.Version = 203
+	foreign := usage
+	foreign.Package = "fleet/internal/control"
+	for _, bad := range [][]Migration{{core, usage}, {core, base, other}, {core, base, foreign}} {
+		if sql, err := renderBootstrapSQL(bad); sql != "" || err == nil {
+			t.Fatal("accepted missing prerequisite, unregistered slot or wrong owner package")
+		}
+	}
+}
+
+func TestBootstrapUnlimitedRequiresAccountingAndUsage(t *testing.T) {
+	core := registeredBootstrapPlan(t)[0]
+	base := Migration{200, "E07", "fleet/internal/accounting", "fleet_accounting", "SELECT 200;"}
+	usage := base
+	usage.Version, usage.SQL = 201, "SELECT 201;"
+	unlimited := base
+	unlimited.Version, unlimited.SQL = 202, "SELECT 202;"
+	other := unlimited
+	other.Version, other.SQL = 203, "SELECT 203;"
+	foreign := unlimited
+	foreign.Owner = "E02"
+
+	t.Run("both prerequisites", func(t *testing.T) {
+		sql, err := renderBootstrapSQL([]Migration{core, base, usage, unlimited})
+		if err != nil {
+			t.Fatalf("expected ordered 0200, 0201, 0202: %v", err)
+		}
+		b, u, next := strings.Index(sql, base.SQL), strings.Index(sql, usage.SQL), strings.Index(sql, unlimited.SQL)
+		if b < 0 || u <= b || next <= u || strings.Count(sql, unlimited.SQL) != 1 {
+			t.Fatal("expected 0202 exactly once after both prerequisites")
+		}
+	})
+	for _, tc := range []struct {
+		name string
+		plan []Migration
+	}{
+		{"neither prerequisite", []Migration{core, unlimited}},
+		{"missing 0201", []Migration{core, base, unlimited}},
+		{"missing 0200", []Migration{core, usage, unlimited}},
+		{"wrong owner", []Migration{core, base, usage, foreign}},
+		{"unregistered 0203", []Migration{core, base, usage, unlimited, other}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if sql, err := renderBootstrapSQL(tc.plan); sql != "" || err == nil || !strings.Contains(err.Error(), "outside fleet_core") {
+				t.Fatalf("render = %q, %v; want no SQL and a bootstrap order or ownership error", sql, err)
+			}
+		})
+	}
+}
+
+func TestBootstrapRenderRejectsUnsupportedPlans(t *testing.T) {
+	core := registeredBootstrapPlan(t)[0]
+	later := core
+	later.Version = 2
+	other := Migration{100, "E04", "fleet/internal/topology", "fleet_topology", "SELECT 1;"}
+	for _, tc := range []struct {
+		name string
+		plan []Migration
+		want string
+	}{
+		{"empty", nil, "requires migration 1"},
+		{"no 0001", []Migration{later}, "requires migration 1"},
+		{"outside core", []Migration{core, other}, "outside fleet_core"},
+		{"missing ledger prerequisite", []Migration{core, {201, "E07", "fleet/internal/accounting", "fleet_accounting", "SELECT 1;"}}, "outside fleet_core"},
+		{"wrong accounting owner", []Migration{core, {200, "E02", "fleet/internal/control", "fleet_accounting", "SELECT 1;"}}, "outside fleet_core"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if sql, err := renderBootstrapSQL(tc.plan); sql != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("render = %q, %v; want no SQL and error containing %q", sql, err, tc.want)
+			}
+		})
+	}
+}
+
+func registeredBootstrapPlan(t *testing.T) []Migration {
+	t.Helper()
+	plan, err := RegisteredPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}

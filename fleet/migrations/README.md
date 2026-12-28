@@ -1,6 +1,6 @@
-# Fleet control-plane bootstrap (E02base / #300)
+# Fleet control-plane bootstrap (E02 / #300)
 
-`fleet/` is a separate Go module. It needs no root Go module, legacy panel code, third-party packages, SQLite, or running infrastructure. This is conditional preparation on the reviewed C0 snapshot, not E02 acceptance or authorization to deploy.
+`fleet/` is a separate Go module. Building it and running its offline checks requires no root Go module, legacy panel code, third-party packages, SQLite, or running infrastructure. This is a bounded E02 slice on the reviewed C0 snapshot, not full #300 acceptance or authorization to deploy.
 
 From `fleet/`, with Go 1.26.2:
 
@@ -11,11 +11,44 @@ go vet ./...
 go run ./cmd/fleet check-migrations
 ```
 
-The CLI lists validated **registrations**, not applied migrations. `serve` exits unsuccessfully before opening any listener. No HTTP routes are registered, no credentials are accepted, and no PostgreSQL connection is attempted. There is no new managed or standalone wire behavior.
+The CLI lists validated **registrations**, not applied migrations. `serve` exits unsuccessfully before opening any listener. Neither the CLI nor the service connects to PostgreSQL, accepts DB credentials or executes bootstrap SQL. The operations package accepts a caller-managed pool; nothing wires it to the service yet. There is no new managed or standalone wire behavior.
 
 ## Registration rules
 
 - C0 [`ownership.json`](../contracts/v1/ownership.json) is authoritative. `TestReservationsMatchC0` compares the compiled owner/package/schema/range allowlist against it; the built binary does not read a potentially modified manifest in its working directory.
 - Only E02 registers migrations (`registered.go`). Package owners supply their own reviewed SQL. `Plan` checks declared owner, authoring package and PostgreSQL schema against the **inclusive** global number reservation, and rejects duplicate versions, out-of-range versions and blank SQL. It returns a separate copy sorted numerically; unused numbers are allowed.
-- `0001` creates only the E02 `fleet_core` namespace. There are no catalog tables, second topology store, or accounting ledger in this slice. Registration checks do not parse SQL, prove ownership of statements, or apply SQL. Cross-owner SQL dependencies and actual writes still require review.
-- PostgreSQL execution, transactional migration bookkeeping (including repeat-run and failure/recovery tests), real admin session/CSRF/RBAC and mTLS, and durable CAS/idempotency/audit/outbox are not implemented or validated here. The subsequent API must consume the reviewed CT/CE/CF/CH contracts.
+- `0001` creates only the E02 `fleet_core` namespace. The runner owns its migration ledger. `0002` adds only E02's `fleet_core.operation`, `fleet_core.audit` and `fleet_core.outbox` and their write routines. `0200` adds E07's `fleet_accounting.ledger`, `byte_grant` and routines for fixed finite buckets, reservations and quarantine. There is no second migration ledger. Registration checks do not parse SQL or prove ownership of statements: the compiled SQL still requires review.
+
+- `0003` adds neutral invite metadata (`fleet_core.agent`) and bindings (`fleet_core.node`). `0201` adds usage events and cursors, tracks the spent part of each grant, and replaces the quarantine routine so that only its remainder moves.
+- `0202` registers the exact bytes of the [reviewed E07 candidate](../internal/accounting/pgstore/testdata/0202_unlimited_usage.candidate.sql) after `0200` and `0201`. It uses the same ledger and journal: a `NULL` quota denotes an owner-seeded unlimited bucket, and finite zero stays finite. Unlimited events carry no grant and add only to `spent`. The migration does not convert an existing bucket, change its epoch or establish entitlement. Follow the [E07 caller contract](../internal/accounting/pgstore/USAGE.md) before enabling writes; do not mix old and new spenders.
+
+## Explicit PostgreSQL 17 execution
+
+`migrations.RegisteredBootstrapSQL() (string, error)` renders deterministic SQL from `RegisteredPlan`; it opens no connections. It requires `0001` first. Outside `fleet_core`, only E07 `0200`, `0201` and `0202` are admitted, in that order, with both prerequisites required for `0202`. The caller must execute the entire script in a fresh PostgreSQL 17 session, outside an existing transaction, with stop-on-error and a client deadline. For example, with the reviewed SQL supplied on stdin and the target connection selected explicitly by the caller, use `psql -X -w -v ON_ERROR_STOP=1 -f -`. Do not add `--single-transaction`. The migration role must be able to create both schemas and own the migration ledger. An existing `fleet_accounting` without an applied `0200` is a conflict, not a bucket to adopt.
+
+- One database-local transaction advisory lock serializes cooperating callers before any ledger read or DDL. Lock, statement and transaction timeouts are 5 s, 30 s and 60 s respectively. The lock is automatically released on commit, rollback or disconnect.
+- In one transaction, `0001` creates the schema, and the runner records each applied version in `fleet_core.schema_migrations` with SHA-256 of the exact registered SQL bytes and the application timestamp. An installation recorded at `1,2,3,200,201` gains only `202`; one recorded at `1,2,200` gains `3,201,202`. A repeat with identical bytes does not execute the migration or rewrite its ledger row. A changed checksum or unrecognized applied version aborts the transaction. An existing `fleet_core` without the ledger is not adopted.
+- On an error, the transaction does not commit. Correct the cause and rerun in a fresh session; after an ambiguous disconnect, rerunning the same reviewed plan also checks the committed ledger. Never use an edit to previously applied SQL as a repair. This is not a schema-drift detector or general migration runner; only trusted, schema-qualified, transactional SQL is supported.
+- Registration does not activate a spender. Never use a second writer for the same quota. Live issuer authorization, owner-policy fencing through commit, usage ingestion, epoch changes and final grant settlement are separate gates. Earlier bootstrap scripts reject the new applied version; do not remove ledger rows to downgrade.
+
+## E02 operation transaction primitive (`0002`)
+
+- Call `internal/control/operations` only after independently resolving and authorizing the principal, target and action, including on read and replay. The storage scope is `(original principal UUID, target UUID, kind)`; for CT the target is the assignment and the kinds are `EDGE_MOVE` and `EDGE_MOVE_ROLLBACK`. A worker that advances an operation supplies its own trusted actor UUID for audit, but must still address the original scope. The primitive does not authorize either principal.
+- `Start` atomically reserves the scoped key and creates an operation at `PLAN/PENDING`, revision `1`. Pass `Fingerprint` the same deterministic encoding of the entire validated semantic request and its preconditions (including the representation version and exact `If-Match` where used); encode decimal revisions losslessly. The fingerprint is SHA-256 over a versioned prefix and those bytes. Never include secrets in that encoding. Only the digest is stored, not the request; neither digest nor key is returned. A same-key/same-fingerprint call returns the same ID and **current** state; a different fingerprint returns a conflict with no operation details or writes.
+- `Advance` is a compare-and-swap on the exact scoped operation, revision, phase and status. It increments the operation-local positive `bigint` revision by one; it does not accept no-op transitions. Each successful create/advance writes one audit snapshot and one outbox reference in the same PostgreSQL statement transaction. The outbox event identity is `(operation_id, revision)`; read its audit revision, never the mutable current operation, for the event's phase/status. There is no queue worker, delivery/ack protocol or retention in this slice.
+- Use a PostgreSQL 17 `database/sql` pool with `READ COMMITTED` and pass deadlines. SQL routines use invoker rights and revoke `PUBLIC` execution; a runtime pool, driver, and database grants are not configured here. Unexpected storage errors have a fixed redacted message. If the connection drops, the outcome may be unknown: retry `Start` with the original scope/key/fingerprint, or re-read before attempting a new CAS. ETags, catalog revision checks, multi-resource locks, CT saga sequencing/evidence, and endpoint authorization are separate from this operation-local CAS and are not implemented here.
+
+## Isolated PostgreSQL integration test
+
+From `fleet/`, with Go 1.26.2 on `PATH`:
+
+```sh
+export GOWORK=off GOPROXY=off GOTOOLCHAIN=local GOMAXPROCS=2
+FLEET_TEST_POSTGRES=1 go test -p 1 -race -count=1 -v ./migrations
+```
+
+The opt-in test requires the pinned PostgreSQL 17 image to be present in the local Docker daemon. It never pulls or falls back to a host database: it starts and removes its own `--rm` container with networking disabled, tmpfs `PGDATA`, resource limits, no host mounts or published ports, and runs `psql` over the container's Unix socket only. Without opt-in, the package tests stay offline and the real PostgreSQL test is skipped. With opt-in, an unavailable daemon or image fails the test rather than recording a pass.
+
+The fixture exercises fresh, repeat and upgrade bootstrap, and drives the operation adapter through real PostgreSQL bind parameters. It checks readback in new sessions, concurrent replay/conflict and CAS losers, and rollback on both a failed and a silently skipped outbox write. It does not cover production connections/deployment, real admin session/CSRF/RBAC or mTLS. The subsequent API must consume the reviewed CT/CE/CF/CH contracts.
+
+For `0202`, `TestPostgres17Bootstrap/unlimited_upgrade_rollback_and_retry` checks a failed upgrade from exactly `1,2,3,200,201`, successful retry, refusal by the previous bootstrap script, and an unchanged repeat. `TestPostgres17UnlimitedUsage` drives the Go store over independent PostgreSQL sessions. It waits for both database writers before releasing the fixture lock and checks `Open` vs. `OpenUnlimited`, duplicate batches, and two streams reporting the same unlimited subscriptions in opposite order. After reconnect, it checks durable ACKs, journal entries and spent totals with no grants or holds. These fixtures do not demonstrate policy fencing or live entitlement.

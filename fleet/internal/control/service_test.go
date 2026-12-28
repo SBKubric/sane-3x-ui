@@ -7,22 +7,41 @@ import (
 	"testing"
 )
 
-func TestServiceLoadsOnlyCoreSchemaBootstrap(t *testing.T) {
+func TestServiceLoadsCoreBootstrapAndOperationLog(t *testing.T) {
 	svc, err := New()
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := svc.MigrationPlan()
-	if len(plan) != 1 {
-		t.Fatalf("got %d registrations; want the single schema bootstrap", len(plan))
+	if len(plan) != 6 {
+		t.Fatalf("got %d registrations; want core, operations, enrollment, accounting, usage and unlimited usage", len(plan))
 	}
-	m := plan[0]
-	if m.Version != 1 || m.Owner != "E02" || m.Package != "fleet/internal/control" || m.Schema != "fleet_core" || strings.TrimSpace(m.SQL) != "CREATE SCHEMA fleet_core;" {
-		t.Fatalf("unexpected bootstrap: %+v", m)
+	for i, m := range plan[3:] {
+		if m.Version != 200+i || m.Owner != "E07" || m.Package != "fleet/internal/accounting" || m.Schema != "fleet_accounting" {
+			t.Fatalf("unexpected accounting registration at offset %d", i)
+		}
 	}
-	plan[0].Version = 2
-	if actual := svc.MigrationPlan()[0].Version; actual != 1 {
-		t.Fatalf("callers changed the service migration plan to version %d", actual)
+	for i, m := range plan[:3] {
+		if m.Version != i+1 || m.Owner != "E02" || m.Package != "fleet/internal/control" || m.Schema != "fleet_core" {
+			t.Fatalf("unexpected registration at position %d: %d %s %s %s", i, m.Version, m.Owner, m.Package, m.Schema)
+		}
+	}
+	if strings.TrimSpace(plan[0].SQL) != "CREATE SCHEMA fleet_core;" {
+		t.Fatal("unexpected schema bootstrap")
+	}
+	for _, table := range []string{"operation", "audit", "outbox"} {
+		if !strings.Contains(plan[1].SQL, "CREATE TABLE fleet_core."+table+" (") {
+			t.Fatalf("operation log migration lacks %s table", table)
+		}
+	}
+	for i := range plan {
+		plan[i].Version = 0
+	}
+	actual := svc.MigrationPlan()
+	for i, want := range []int{1, 2, 3, 200, 201, 202} {
+		if actual[i].Version != want {
+			t.Fatalf("caller changed the service migration plan at %d", i)
+		}
 	}
 }
 

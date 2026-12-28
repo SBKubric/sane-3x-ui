@@ -1,0 +1,3 @@
+vless://aaaaaaaa-0000-0000-0000-000000000001@edge-a.example:443?security=none&type=tcp#Default
+vless://bbbbbbbb-0000-0000-0000-000000000002@edge-b.example:8443?extra=%7B%22xPaddingBytes%22%3A%22100-500%22%7D&host=edge-b.example&mode=auto&path=%2Fshare&security=none&type=xhttp&x_padding_bytes=100-500#DE%20/%20Route%20B
+vless://bbbbbbbb-0000-0000-0000-000000000002@public-proxy.example:443?extra=%7B%22xPaddingBytes%22%3A%22100-500%22%7D&host=edge-b.example&mode=auto&path=%2Fshare&security=tls&type=xhttp&x_padding_bytes=100-500#DE%20/%20Route%20B-Proxy
