@@ -1,6 +1,6 @@
 # Fleet control-plane bootstrap (E02 / #300)
 
-`fleet/` is a separate Go module. Building it and running its offline checks requires no root Go module, legacy panel code, third-party packages, SQLite, or running infrastructure. This is a bounded E02 slice on the reviewed C0 snapshot, not full #300 acceptance or authorization to deploy.
+`fleet/` is a separate Go module. The CLI uses the PostgreSQL driver pinned in `go.mod` and `go.sum`. Populate the module cache with `go mod download` in a trusted build environment before using the offline commands below. They require neither the root Go module nor the legacy panel, SQLite or a running database. This is a bounded E02 lab slice, not full #300 acceptance or authorization to deploy.
 
 From `fleet/`, with Go 1.26.2:
 
@@ -11,7 +11,17 @@ go vet ./...
 go run ./cmd/fleet check-migrations
 ```
 
-The CLI lists validated **registrations**, not applied migrations. `serve` exits unsuccessfully before opening any listener. Neither the CLI nor the service connects to PostgreSQL, accepts DB credentials or executes bootstrap SQL. The operations package accepts a caller-managed pool; nothing wires it to the service yet. There is no new managed or standalone wire behavior.
+`fleet check-migrations` lists validated **registrations**, not applied migrations. `fleet print-lab-bootstrap` writes the exact registered bootstrap SQL to stdout. Both commands are offline; neither connects to a database. No CLI command executes bootstrap SQL.
+
+## Explicit local neutral heartbeat (Linux lab only)
+
+Only `fleet serve --lab-dir /absolute/private` enables a listener. Use a disposable network-isolated lab with its own PostgreSQL 17 Unix socket at `/var/run/postgresql`, port 5432, database `fleet_neutral_lab` and login `fleet_neutral`. No DSN, passwords or connection overrides are accepted. Do not mount a host socket. Disable driver protocol tracing. The runtime role is not the migration owner: grant CONNECT, USAGE on `fleet_core`, SELECT on `fleet_core.schema_migrations` and `fleet_core.node`, and UPDATE on the `revision` column of `fleet_core.node` for `SELECT FOR UPDATE`. This last permission also permits writes to that column: isolate the role; it is not read-only. Keep synchronous commit on. Bootstrap and provision the synthetic node separately before starting the process.
+
+Provide a private (0700) directory with `server.crt`, `server.key`, `client-ca.crt` and `bindings.json` owned by the service user, mode 0600. The binding array pins each client leaf by its lowercase SHA-256 DER fingerprint to the enrolled `nodeId`, `incarnation` and decimal-string `generation`. The server certificate needs IP SAN `127.0.0.1`. Use fresh test roots and keys, never production identities. Restart to replace files. Revocation in PostgreSQL applies without restarting.
+
+`LISTEN https://127.0.0.1:<port>` announces a bound socket, not readiness. The only endpoint is the mTLS neutral report. A successful empty `204` acknowledges receipt only, not assignment, configuration or chain health. Stop with SIGINT or SIGTERM. There is no operator, enrollment, quota write or routing API here.
+
+Startup verifies one read-only database snapshot, not all ACLs or every future session. In the disposable database revoke TEMPORARY from PUBLIC and grant no unrelated privileges. There is a five-second preflight deadline; a stalled socket also has a per-operation timeout. Neither replaces server-side statement and lock timeouts.
 
 ## Registration rules
 

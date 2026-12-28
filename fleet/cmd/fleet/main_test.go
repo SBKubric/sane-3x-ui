@@ -22,7 +22,11 @@ func TestCLIRejectsImplicitStartupAndUnknownArguments(t *testing.T) {
 		text string
 	}{
 		{"no command", nil, 2, "usage:"},
-		{"serve disabled", []string{"serve"}, 1, "not implemented"},
+		{"no implicit serve", []string{"serve"}, 2, "usage:"},
+		{"relative lab directory", []string{"serve", "--lab-dir", "confidential-probe"}, 2, "usage:"},
+		{"empty lab directory", []string{"serve", "--lab-dir", ""}, 2, "usage:"},
+		{"no extra serve flags", []string{"serve", "--lab-dir", "/private", "--public"}, 2, "usage:"},
+		{"no implicit migration", []string{"print-lab-bootstrap", "--apply"}, 2, "usage:"},
 		{"no listen flag", []string{"serve", "--listen=0.0.0.0:443"}, 2, "usage:"},
 		{"no extra options", []string{"check-migrations", "--apply"}, 2, "usage:"},
 	} {

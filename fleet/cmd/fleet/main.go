@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/control"
+	"github.com/SBKubric/sane-3x-ui/fleet/migrations"
 )
 
 func main() {
@@ -33,11 +35,27 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 			return 0
-		case "serve":
-			fmt.Fprintln(stderr, "fleet serve is not implemented; no listener was started")
-			return 1
+		case "print-lab-bootstrap":
+			script, err := migrations.RegisteredBootstrapSQL()
+			if err != nil {
+				fmt.Fprintln(stderr, "could not render lab migrations")
+				return 1
+			}
+			if n, err := io.WriteString(stdout, script); err != nil || n != len(script) {
+				fmt.Fprintln(stderr, "could not write lab migrations")
+				return 1
+			}
+			return 0
 		}
 	}
-	fmt.Fprintln(stderr, "usage: fleet check-migrations")
+	if len(args) == 3 && args[0] == "serve" && args[1] == "--lab-dir" && filepath.IsAbs(args[2]) && filepath.Clean(args[2]) == args[2] {
+		if err := serveLab(args[2], stdout); err != nil {
+			// Never print wrapped filesystem, TLS, driver or SQL errors.
+			fmt.Fprintln(stderr, "fleet: local neutral service failed")
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintln(stderr, "usage: fleet check-migrations | print-lab-bootstrap | serve --lab-dir /absolute/directory")
 	return 2
 }
