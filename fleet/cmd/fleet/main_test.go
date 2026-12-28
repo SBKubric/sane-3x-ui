@@ -9,7 +9,7 @@ import (
 func TestCheckMigrationsPrintsOfflineResult(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"check-migrations"}, &stdout, &stderr)
-	if code != 0 || stderr.Len() != 0 || stdout.String() != "0001 E02 fleet_core\nmigration registrations validated offline: 1 (SQL not executed)\n" {
+	if code != 0 || stderr.Len() != 0 || stdout.String() != "0001 E02 fleet_core\n0002 E02 fleet_core\nmigration registrations validated offline: 2 (SQL not executed)\n" {
 		t.Fatalf("exit=%d, stdout=%q, stderr=%q", code, &stdout, &stderr)
 	}
 }

@@ -25,15 +25,25 @@ func TestPostgres17Bootstrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core := registeredBootstrapPlan(t)[0]
+	plan := registeredBootstrapPlan(t)
+	core := plan[0]
 
 	t.Run("first_run_repeat_and_drift", func(t *testing.T) {
 		db := pg.createDB(t, "fleet_repeat")
 		pg.must(t, db, script)
 		const state = `SELECT version, encode(sha256, 'hex'), xmin, ctid, applied_at FROM fleet_core.schema_migrations ORDER BY version;`
 		before := pg.must(t, db, state)
-		if !strings.HasPrefix(before, fmt.Sprintf("1|%x|", sha256.Sum256([]byte(core.SQL)))) || strings.Contains(before, "\n") {
-			t.Fatalf("expected exactly one row with the 0001 checksum; got %q", before)
+		rows := strings.Split(before, "\n")
+		if len(rows) != 2 || len(plan) != 2 || plan[1].Version != 2 {
+			t.Fatalf("expected exactly registrations and ledger rows 0001 and 0002; got %q", before)
+		}
+		for i, m := range plan {
+			if !strings.HasPrefix(rows[i], fmt.Sprintf("%d|%x|", m.Version, sha256.Sum256([]byte(m.SQL)))) {
+				t.Fatalf("unexpected checksum for migration %04d: %q", m.Version, rows[i])
+			}
+		}
+		if got := pg.must(t, db, `SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'fleet_core' AND tablename IN ('operation', 'audit', 'outbox');`); got != "3" {
+			t.Fatalf("expected operation, audit and outbox tables, got %s", got)
 		}
 		pg.must(t, db, script)
 		if after := pg.must(t, db, state); after != before {
@@ -42,9 +52,26 @@ func TestPostgres17Bootstrap(t *testing.T) {
 
 		changed := core
 		changed.SQL += "\n-- byte-level drift even though DDL is unchanged"
-		pg.wantError(t, db, fixtureScript(t, changed), "fleet_core migration 1 checksum mismatch")
+		pg.wantError(t, db, fixtureScript(t, changed, plan[1]), "fleet_core migration 1 checksum mismatch")
+		changed = plan[1]
+		changed.SQL += "\n-- byte-level drift even though DDL is unchanged"
+		pg.wantError(t, db, fixtureScript(t, core, changed), "fleet_core migration 2 checksum mismatch")
 		if after := pg.must(t, db, state); after != before {
 			t.Fatalf("rejected migration changed ledger: %q -> %q", before, after)
+		}
+	})
+
+	t.Run("upgrade_from_0001", func(t *testing.T) {
+		db := pg.createDB(t, "fleet_upgrade")
+		pg.must(t, db, fixtureScript(t, core))
+		const first = `SELECT sha256, xmin, ctid, applied_at FROM fleet_core.schema_migrations WHERE version = 1;`
+		before := pg.must(t, db, first)
+		pg.must(t, db, script)
+		if after := pg.must(t, db, first); before == "" || after != before {
+			t.Fatalf("upgrade changed the 0001 record: %q -> %q", before, after)
+		}
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2}" {
+			t.Fatalf("upgrade ledger has %q; want {1,2}", got)
 		}
 	})
 
@@ -80,8 +107,8 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		if t.Failed() {
 			return
 		}
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1}" {
-			t.Fatalf("parallel bootstrap recorded %q; want {1}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2}" {
+			t.Fatalf("parallel bootstrap recorded %q; want {1,2}", got)
 		}
 	})
 
@@ -94,31 +121,31 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		}
 		release()
 		pg.must(t, db, script)
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1}" {
-			t.Fatalf("retry after lock timeout recorded %q; want {1}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2}" {
+			t.Fatalf("retry after lock timeout recorded %q; want {1,2}", got)
 		}
 	})
 
 	t.Run("failed_batch_rolls_back_and_retries", func(t *testing.T) {
 		db := pg.createDB(t, "fleet_retry")
 		next := core
-		next.Version = 2
+		next.Version = 3
 		next.SQL = `CREATE TABLE fleet_core.retry_probe (message text);
 INSERT INTO fleet_core.retry_probe VALUES ('$fleet_sql_0$ $fleet_bootstrap_0$ ''quoted''');`
 		broken := next
 		broken.SQL += "\nSELECT 1 / 0;"
-		pg.wantError(t, db, fixtureScript(t, broken, core), "division by zero")
+		pg.wantError(t, db, fixtureScript(t, broken, plan[1], core), "division by zero")
 		if got := pg.must(t, db, `SELECT to_regnamespace('fleet_core') IS NULL;`); got != "t" {
 			t.Fatal("failed transaction left the fleet_core schema (ledger and DDL were not rolled back)")
 		}
-		pg.must(t, db, fixtureScript(t, next, core))
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2}" {
-			t.Fatalf("retry ledger has %q; want {1,2}", got)
+		pg.must(t, db, fixtureScript(t, next, plan[1], core))
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3}" {
+			t.Fatalf("retry ledger has %q; want {1,2,3}", got)
 		}
 		if got := pg.must(t, db, `SELECT message FROM fleet_core.retry_probe;`); got != "$fleet_sql_0$ $fleet_bootstrap_0$ 'quoted'" {
 			t.Fatalf("retry SQL was not executed intact: %q", got)
 		}
-		pg.wantError(t, db, script, "unknown applied fleet_core migration 2")
+		pg.wantError(t, db, script, "unknown applied fleet_core migration 3")
 	})
 
 	t.Run("untracked_schema_is_not_adopted", func(t *testing.T) {
@@ -277,6 +304,36 @@ func (pg postgresTest) createDB(t *testing.T, name string) string {
 
 func (pg postgresTest) holdBootstrapLock(t *testing.T, db string) func() {
 	t.Helper()
+	release := pg.holdTransaction(t, db, "SELECT pg_catalog.pg_advisory_xact_lock(1179403589, 4538418);")
+	awaitPostgres(t, 3*time.Second, func() bool {
+		return pg.must(t, db, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND granted;`) == "1"
+	}, "test session's advisory lock")
+	return release
+}
+
+func (pg postgresTest) competeForOperation(t *testing.T, db string, write func(int)) {
+	t.Helper()
+	release := pg.holdTransaction(t, db, "LOCK TABLE fleet_core.operation IN SHARE MODE;")
+	const relation = `SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND relation = 'fleet_core.operation'::regclass
+AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND `
+	awaitPostgres(t, 3*time.Second, func() bool {
+		return pg.must(t, db, relation+`mode = 'ShareLock' AND granted;`) == "1"
+	}, "fixture's table lock")
+	var workers sync.WaitGroup
+	defer func() {
+		release()
+		workers.Wait()
+	}()
+	for i := range 2 {
+		workers.Go(func() { write(i) })
+	}
+	awaitPostgres(t, 4*time.Second, func() bool {
+		return pg.must(t, db, relation+`mode = 'RowExclusiveLock' AND NOT granted;`) == "2"
+	}, "two concurrent operation writers waiting for the table")
+}
+
+func (pg postgresTest) holdTransaction(t *testing.T, db, stmt string) func() {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	cmd := pg.psql(ctx, db)
 	input, err := cmd.StdinPipe()
@@ -301,12 +358,9 @@ func (pg postgresTest) holdBootstrapLock(t *testing.T, db string) func() {
 		}
 	}
 	t.Cleanup(release)
-	if _, err := fmt.Fprintln(input, "BEGIN; SELECT pg_catalog.pg_advisory_xact_lock(1179403589, 4538418);"); err != nil {
+	if _, err := fmt.Fprintln(input, "BEGIN; "+stmt); err != nil {
 		t.Fatal(err)
 	}
-	awaitPostgres(t, 3*time.Second, func() bool {
-		return pg.must(t, db, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND granted;`) == "1"
-	}, "test session's advisory lock")
 	return release
 }
 
