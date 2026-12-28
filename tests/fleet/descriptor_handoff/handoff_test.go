@@ -297,12 +297,18 @@ func newJoint(t *testing.T) *joint {
 
 func newJointWith(t *testing.T, opts jointOptions) *joint {
 	t.Helper()
+	j := loadJoint(t)
+	decode(t, encode(t, j.issueAndBuildCandidate(t, opts)), &j.snapshot)
+	return j
+}
+
+func loadJoint(t *testing.T) *joint {
+	t.Helper()
 	j := &joint{issued: make(map[string]profileack.IssuedOperation), assignments: make(map[string]profileack.Assignment),
 		agents: make(map[string]agent)}
 	f := &j.fixtures
 	decode(t, contract(t, "cf/scenarios.golden.json"), f)
 	j.ct = negotiationFixtures(t, f.Ack.CTCase)
-	negotiated := j.ct[f.Ack.CTCase]
 	owner := f.Feed.Owner
 	owner.Representation = representation
 	if !f.Feed.Context.SourceTrusted {
@@ -314,14 +320,22 @@ func newJointWith(t *testing.T, opts jointOptions) *joint {
 	decode(t, owner.Entitlement, &entitlement)
 	j.authority = feed.Authority{Receipt: &owner.Receipt, Caller: &f.Feed.Caller, Context: ctx,
 		Entitlement: entitlement, Profiles: make(map[string]feed.Profile), Bindings: f.Bindings}
+	return j
+}
 
+// issueAndBuildCandidate drives E05 and the real acceptor. Publication remains
+// separate so the usage scenario can supply its acknowledged header afterward.
+func (j *joint) issueAndBuildCandidate(t *testing.T, opts jointOptions) map[string]json.RawMessage {
+	t.Helper()
+	f := &j.fixtures
+	negotiated := j.ct[f.Ack.CTCase]
 	publisher := object(t, golden(t, "cf/wire.golden.json", "all-available"))
 	var entries []map[string]json.RawMessage
 	decode(t, publisher["entries"], &entries)
 	var protectedEntries []map[string]json.RawMessage
 	for _, label := range []string{"A", "B"} {
 		r, ok := f.Feed.Profiles[label]
-		if !ok || r.Scope.SubscriptionID != owner.SubscriptionID || r.Path.Probe == nil {
+		if !ok || r.Scope.SubscriptionID != j.authority.Receipt.SubscriptionID || r.Path.Probe == nil {
 			t.Fatalf("missing scoped owner and independent EDGE fixtures for %s", label)
 		}
 		// Capture the original issued operation separately from mutable
@@ -379,8 +393,7 @@ func newJointWith(t *testing.T, opts jointOptions) *joint {
 		t.Fatal("require exactly two independently assigned and published CF entries")
 	}
 	publisher["entries"] = encode(t, protectedEntries)
-	decode(t, encode(t, publisher), &j.snapshot)
-	return j
+	return publisher
 }
 
 func (j *joint) current(label string) feed.Profile {
@@ -391,9 +404,14 @@ func (j *joint) setCurrent(p feed.Profile) { j.authority.Profiles[p.Scope.Profil
 
 func (j *joint) project(t *testing.T, want ...string) {
 	t.Helper()
+	j.projectWithHeader(t, j.fixtures.Feed.Owner.Header, want...)
+}
+
+func (j *joint) projectWithHeader(t *testing.T, header feed.Header, want ...string) {
+	t.Helper()
 	got, err := feed.Project(j.snapshot, j.authority, feed.Query{Representation: representation, Protocols: []string{"VLESS"}})
-	if err != nil || !reflect.DeepEqual(got.Header, j.fixtures.Feed.Owner.Header) || len(got.Entries) != len(want) {
-		t.Fatalf("Project: want one owner header and %v, got %d entries, error %v", want, len(got.Entries), err)
+	if err != nil || !reflect.DeepEqual(got.Header, header) || len(got.Entries) != len(want) {
+		t.Fatalf("Project: want owner header %+v and %v; got header %+v, %d entries, error %v", header, want, got.Header, len(got.Entries), err)
 	}
 	for i, label := range want {
 		r := j.fixtures.Feed.Profiles[label]

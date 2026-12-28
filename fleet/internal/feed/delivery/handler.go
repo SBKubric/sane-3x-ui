@@ -64,9 +64,15 @@ type ResolvedEntry struct {
 	ClientEntry string
 }
 
+// ErrFragmentMissing denotes a confirmed local miss for exactly the requested
+// RenderKey. It is not a general availability error.
+var ErrFragmentMissing = errors.New("protected fragment missing")
+
 // Resolver binds scoped, already provisioned content to the selected config
 // fence and verified public EDGE publication. It cannot issue, probe, fan out
-// to nodes or fall back to another edge, config, or scope.
+// to nodes or fall back to another edge, config, or scope. Only an exact
+// ErrFragmentMissing with a zero ResolvedEntry permits omitting that entry;
+// all other errors or invalid results reject the response.
 type Resolver interface {
 	Resolve(context.Context, RenderKey) (ResolvedEntry, error)
 }
@@ -159,11 +165,18 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		lookup := RenderKey{Scope: entry.Scope, ConfigRef: configRef, PublicEntryRef: edgeRef,
 			PublishedRevision: published, ConfigFence: authority.Bindings[configRef].Fence}
 		resolved, err := c.Resolver.Resolve(ctx, lookup)
+		if err == ErrFragmentMissing && resolved == (ResolvedEntry{}) {
+			continue
+		}
 		if err != nil || resolved.Key != lookup || strings.TrimSpace(resolved.ClientEntry) == "" {
 			writeFailure(w, feed.ErrUnavailable)
 			return
 		}
 		entries = append(entries, resolved.ClientEntry)
+	}
+	if len(entries) == 0 {
+		writeFailure(w, feed.ErrUnavailable)
+		return
 	}
 	formatted, err := c.Formatter.Format(ctx, projection.Header, entries)
 	if err != nil || !formatted.usable() {
