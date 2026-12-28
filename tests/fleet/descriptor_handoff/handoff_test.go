@@ -472,8 +472,8 @@ func (j *joint) start(t *testing.T, p feed.Profile, sel selection, digest string
 		decode(t, expiry, &intent.ExpiresAt)
 	}
 	verifiedClock := issued.IssuedAt.Add(time.Second)
-	runtime := &localRuntime{digest: digest, issued: j.issued, now: func() time.Time { return verifiedClock }}
-	adapter, err := profile.NewAdapter(key.Real, key.Scope, sel.Selected, runtime, runtime.now)
+	runtime := &localRuntime{digest: digest, issued: j.issued}
+	adapter, err := profile.NewAdapter(key.Real, key.Scope, sel.Selected, runtime, func() time.Time { return verifiedClock })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +502,6 @@ func (j *joint) start(t *testing.T, p feed.Profile, sel selection, digest string
 // or EDGE observation is read for this proof.
 type localRuntime struct {
 	issued          map[string]profileack.IssuedOperation
-	now             func() time.Time
 	digest          string
 	staged, applied profile.Attempt
 	stagedOwner     profileack.IssuedOperation
@@ -515,7 +514,7 @@ func (r *localRuntime) Disable(real profile.RealScope, scope profile.ProfileScop
 	if r.staged != (profile.Attempt{}) && (r.staged.Key.Real != real || r.staged.Key.Scope != scope) {
 		panic("cross-slot disable")
 	}
-	*r = localRuntime{digest: r.digest, issued: r.issued, now: r.now}
+	*r = localRuntime{digest: r.digest, issued: r.issued}
 }
 
 func (r *localRuntime) StageDisabled(a profile.Attempt) error {
@@ -538,29 +537,36 @@ func (r *localRuntime) Apply(a profile.Attempt, in profile.Intent) error {
 	return nil
 }
 
-func (r *localRuntime) Verify(a profile.Attempt) (profile.Outcome, error) {
+func (r *localRuntime) Verify(a profile.Attempt, now func() time.Time) (profile.Outcome, error) {
 	if a != r.applied || r.active {
 		return profile.Outcome{}, errors.New("expected exact disabled apply")
 	}
 	r.checked = true
+	var at time.Time
 	if r.access == profile.Deny {
-		r.recordOutcome() // Verified closed; DENY has no activation step.
+		at = now() // Verified closed; DENY has no activation step.
+		r.recordOutcome(at)
 	}
-	return profile.Outcome{Attempt: r.applied, Access: r.access, EnforcementVerified: true, RuntimeDigest: r.digest}, nil
+	return r.confirmation(at), nil
 }
 
-func (r *localRuntime) Activate(a profile.Attempt) error {
+func (r *localRuntime) Activate(a profile.Attempt, now func() time.Time) (profile.Outcome, error) {
 	if !r.checked || a != r.applied || r.access != profile.Allow || r.active {
-		return errors.New("expected exact verified ALLOW")
+		return profile.Outcome{}, errors.New("expected exact verified ALLOW")
 	}
 	r.active = true
-	r.recordOutcome()
-	return nil
+	at := now()
+	r.recordOutcome(at)
+	return r.confirmation(at), nil
 }
 
-func (r *localRuntime) recordOutcome() {
+func (r *localRuntime) confirmation(at time.Time) profile.Outcome {
+	return profile.Outcome{Attempt: r.applied, Access: r.access, EnforcementVerified: true, RuntimeDigest: r.digest, VerifiedAt: at}
+}
+
+func (r *localRuntime) recordOutcome(at time.Time) {
 	r.outcome = &profileack.VerifiedOutcome{Scope: r.stagedOwner.Scope, Fence: r.stagedOwner.Fence,
-		Access: string(r.access), RuntimeDigest: r.digest, VerifiedAt: r.now()}
+		Access: string(r.access), RuntimeDigest: r.digest, VerifiedAt: at}
 }
 
 func contract(t *testing.T, name string) []byte {
