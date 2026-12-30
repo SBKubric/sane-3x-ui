@@ -45,23 +45,43 @@ cd "$scratch"
 label="fleet.usage.handoff=$(basename "$scratch")"
 dock(){ docker --host=unix:///var/run/docker.sock "$@"; }
 owned(){ dock ps -aq --no-trunc --filter "label=$label"; }
-test -z "$(owned)"
+initial=$(owned) || { printf 'Initial container list failed\n' >&2; exit 1; }
+[[ -z $initial ]] || exit 1
 image=sha256:8663c6099632b20b61322e6f9a0a6aa4034ed061bfec05949566f352b92dc5fa
-test "$(dock image inspect "$image" --format '{{.Id}}')" = "$image"
+actual=$(dock image inspect "$image" --format '{{.Id}}')
+test "$actual" = "$image"
 id=''
+cidfile=$scratch/container.id
 cleanup(){
-  if [[ "$id" =~ ^[0-9a-f]{64}$ ]] && test "$(owned)" = "$id"; then dock rm -f -v "$id" >/dev/null; fi
-  test -z "$(owned)" || exit 1
+  local found saved final
+  found=$(owned) || return 1
+  if [[ -n $found ]]; then
+    # A short read of docker run's stdout is not authority to delete by label.
+    [[ -f $cidfile && ! -L $cidfile ]] || return 1
+    saved=$(<"$cidfile") || return 1
+    [[ $saved =~ ^[0-9a-f]{64}$ && $found == "$saved" ]] || return 1
+    [[ ! $id =~ ^[0-9a-f]{64}$ || $id == "$saved" ]] || return 1
+    dock rm -f -v "$saved" >/dev/null || return 1
+  fi
+  final=$(owned) || return 1
+  [[ -z $final ]] || return 1
   printf 'PG teardown confirmed\n'
 }
 finish(){
-  cd "$root"
-  rm -rf -- "$scratch"
-  cleanup
+  local rc=$?
+  trap - EXIT
+  if ! cleanup; then
+    printf 'PG teardown unconfirmed (fixture %s)\n' "$label" >&2
+    rc=1
+  fi
+  cd "$root" || rc=1
+  rm -rf -- "$scratch" || rc=1
+  exit "$rc"
 }
 trap finish EXIT
-id=$(dock run --rm --detach --pull=never --network=none --cpus=2 --memory=1g --label "$label" --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,size=256m -e PGDATA=/var/lib/postgresql/data/pgdata -e POSTGRES_HOST_AUTH_METHOD=trust "$image" -c listen_addresses= -c unix_socket_directories=/var/run/postgresql)
-test "$(owned)" = "$id"
+id=$(dock run --rm --detach --cidfile "$cidfile" --pull=never --network=none --cpus=2 --memory=1g --label "$label" --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,size=256m -e PGDATA=/var/lib/postgresql/data/pgdata -e POSTGRES_HOST_AUTH_METHOD=trust "$image" -c listen_addresses= -c unix_socket_directories=/var/run/postgresql)
+started=$(owned)
+[[ $id =~ ^[0-9a-f]{64}$ && $started == "$id" && $(<"$cidfile") == "$id" ]]
 run(){ dock exec --user postgres "$id" "$@"; }
 ready=no
 for i in {1..60};do if run sh -ec 'read -r name < /proc/1/comm; test "$name" = postgres; pg_isready -q -U postgres';then ready=yes;break;fi;sleep 0.3;done
