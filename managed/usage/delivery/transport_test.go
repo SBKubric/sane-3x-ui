@@ -2,11 +2,15 @@ package delivery
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -67,6 +71,65 @@ func TestRejectBeforeAuthority(t *testing.T) {
 	cancel()
 	refused(t, ctx, s, issuer, base, context.Canceled)
 	cursors(t, s, 1, 1)
+}
+
+func TestStepECDSAKeyPair(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := *other
+	mixed.PublicKey = key.PublicKey
+	missingPoint := *key
+	missingPoint.PublicKey = ecdsa.PublicKey{Curve: elliptic.P256()}
+	_, store := open(t, filepath.Join(t.TempDir(), "usage.db")) // empty: no HTTP
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	for _, tc := range []struct {
+		name string
+		key  *ecdsa.PrivateKey
+		want error
+	}{
+		{"matching", key, nil},
+		{"other", other, ErrConfig},
+		{"typed-nil", nil, ErrConfig},
+		{"empty", &ecdsa.PrivateKey{}, ErrConfig},
+		{"missing-point", &missingPoint, ErrConfig},
+		{"public-only", &ecdsa.PrivateKey{PublicKey: key.PublicKey}, ErrConfig},
+		{"mismatched-private", &mixed, ErrConfig},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			acquired := false
+			cfg := Config{
+				Origin: "https://127.0.0.1", Roots: roots, Limit: 1,
+				Certificate: tls.Certificate{Certificate: [][]byte{der}, PrivateKey: tc.key},
+				Acquire: func(context.Context, string, [32]byte, usage.Issuer) (time.Time, func(), error) {
+					acquired = true
+					return time.Now().Add(time.Minute), func() {}, nil
+				},
+			}
+			ack, err := Step(t.Context(), store, issuer, cfg)
+			if ack != (usage.Ack{}) || !errors.Is(err, tc.want) || acquired != (tc.want == nil) {
+				t.Fatalf("ack=%v err=%v acquired=%t; want empty ACK and err=%v", ack, err, acquired, tc.want)
+			}
+		})
+	}
 }
 
 func TestRejectMissingMutualTLSOrAuthority(t *testing.T) {

@@ -307,10 +307,34 @@ func matchesKey(leaf *x509.Certificate, cert tls.Certificate) bool {
 	case *rsa.PrivateKey:
 		return key != nil && key.N != nil && key.D != nil && key.PublicKey.Equal(leaf.PublicKey)
 	case *ecdsa.PrivateKey:
-		return key != nil && key.X != nil && key.Y != nil && key.D != nil && key.PublicKey.Equal(leaf.PublicKey)
+		if key == nil {
+			return false
+		}
+		raw := ecdsaPrivateBytes(key)
+		if raw == nil || !key.PublicKey.Equal(leaf.PublicKey) {
+			return false
+		}
+		// Check the public key derived from the scalar, not just the embedded point.
+		derived, err := ecdsa.ParseRawPrivateKey(key.Curve, raw)
+		return err == nil && derived.PublicKey.Equal(leaf.PublicKey)
 	default:
 		return false
 	}
+}
+
+// Go 1.26 Bytes can panic on a partially initialized point or scalar.
+// Confine recovery to encoding the key and fail closed on either failure.
+func ecdsaPrivateBytes(key *ecdsa.PrivateKey) (raw []byte) {
+	defer func() {
+		if recover() != nil {
+			raw = nil
+		}
+	}()
+	raw, err := key.Bytes()
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 func allowsClientAuth(leaf *x509.Certificate) bool {
