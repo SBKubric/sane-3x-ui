@@ -139,10 +139,14 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	}
 
 	xrayConfig := &xray.Config{}
-	err = json.Unmarshal([]byte(templateConfig), xrayConfig)
+	if err := json.Unmarshal([]byte(templateConfig), xrayConfig); err != nil {
+		return nil, errors.New("invalid Xray configuration template JSON")
+	}
+	outbounds, err := xray.RuntimeOutboundSettings(xrayConfig.OutboundConfigs)
 	if err != nil {
 		return nil, err
 	}
+	xrayConfig.OutboundConfigs = outbounds
 
 	// Side effect kept from upstream: this flushes pending auto-renew /
 	// expiry bookkeeping so the config below is built from current state.
@@ -489,12 +493,12 @@ func (s *XrayService) RestartXray(isForce bool) error {
 	lock.Lock()
 	defer lock.Unlock()
 	logger.Debug("restart Xray, force:", isForce)
-	isManuallyStopped.Store(false)
 
 	xrayConfig, err := s.GetXrayConfig()
 	if err != nil {
 		return err
 	}
+	isManuallyStopped.Store(false)
 
 	if proc := procPtr.Load(); proc != nil && proc.IsRunning() {
 		if !isForce && proc.GetConfig().Equals(xrayConfig) && !isNeedXrayRestart.Load() {

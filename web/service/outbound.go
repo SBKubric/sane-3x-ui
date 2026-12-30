@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -126,8 +127,8 @@ type TestOutboundResult struct {
 }
 
 // TestOutbound tests an outbound by creating a temporary xray instance and measuring response time.
-// allOutboundsJSON must be a JSON array of all outbounds; they are copied into the test config unchanged.
-// Only the test inbound and a route rule (to the tested outbound tag) are added.
+// allOutboundsJSON can provide the full list (including dialerProxy dependencies).
+// Compatibility projection and the WireGuard test override affect only the temporary config.
 func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allOutboundsJSON string) (*TestOutboundResult, error) {
 	if testURL == "" {
 		testURL = "https://www.google.com/generate_204"
@@ -142,43 +143,12 @@ func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allO
 	}
 	defer testSemaphore.Unlock()
 
-	// Parse the outbound being tested to get its tag
-	var testOutbound map[string]any
-	if err := json.Unmarshal([]byte(outboundJSON), &testOutbound); err != nil {
-		return &TestOutboundResult{
-			Success: false,
-			Error:   fmt.Sprintf("Invalid outbound JSON: %v", err),
-		}, nil
-	}
-	outboundTag, _ := testOutbound["tag"].(string)
-	if outboundTag == "" {
-		return &TestOutboundResult{
-			Success: false,
-			Error:   "Outbound has no tag",
-		}, nil
-	}
-	if protocol, _ := testOutbound["protocol"].(string); protocol == "blackhole" || outboundTag == "blocked" {
-		return &TestOutboundResult{
-			Success: false,
-			Error:   "Blocked/blackhole outbound cannot be tested",
-		}, nil
+	testConfig, failed, err := s.prepareOutboundTestConfig(outboundJSON, allOutboundsJSON)
+	if failed != nil || err != nil {
+		return failed, err
 	}
 
-	// Use all outbounds when provided; otherwise fall back to single outbound
-	var allOutbounds []any
-	if allOutboundsJSON != "" {
-		if err := json.Unmarshal([]byte(allOutboundsJSON), &allOutbounds); err != nil {
-			return &TestOutboundResult{
-				Success: false,
-				Error:   fmt.Sprintf("Invalid allOutbounds JSON: %v", err),
-			}, nil
-		}
-	}
-	if len(allOutbounds) == 0 {
-		allOutbounds = []any{testOutbound}
-	}
-
-	// Find an available port for test inbound
+	// Only allocate a port and a config file after compatibility preflight.
 	testPort, err := findAvailablePort()
 	if err != nil {
 		return &TestOutboundResult{
@@ -186,9 +156,7 @@ func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allO
 			Error:   fmt.Sprintf("Failed to find available port: %v", err),
 		}, nil
 	}
-
-	// Copy all outbounds as-is, add only test inbound and route rule
-	testConfig := s.createTestConfig(outboundTag, allOutbounds, testPort)
+	testConfig.InboundConfigs[0].Port = testPort
 
 	// Use a temporary config file so the main config.json is never overwritten
 	testConfigPath, err := createTestConfigPath()
@@ -256,40 +224,82 @@ func (s *OutboundService) TestOutbound(outboundJSON string, testURL string, allO
 	}, nil
 }
 
-// createTestConfig creates a test config by copying all outbounds unchanged and adding
-// only the test inbound (SOCKS) and a route rule that sends traffic to the given outbound tag.
-func (s *OutboundService) createTestConfig(outboundTag string, allOutbounds []any, testPort int) *xray.Config {
-	// Test inbound (SOCKS proxy) - only addition to inbounds
+// prepareOutboundTestConfig does all input work before opening a listener or
+// reserving a child config file. The caller fills in the test inbound port.
+func (s *OutboundService) prepareOutboundTestConfig(outboundJSON, allOutboundsJSON string) (*xray.Config, *TestOutboundResult, error) {
+	var testOutbound map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(outboundJSON), &testOutbound); err != nil {
+		return nil, &TestOutboundResult{Error: "Invalid outbound JSON"}, nil
+	}
+	var outboundTag, protocol string
+	_ = json.Unmarshal(testOutbound["tag"], &outboundTag)
+	_ = json.Unmarshal(testOutbound["protocol"], &protocol)
+	if outboundTag == "" {
+		return nil, &TestOutboundResult{Error: "Outbound has no tag"}, nil
+	}
+	if protocol == "blackhole" || outboundTag == "blocked" {
+		return nil, &TestOutboundResult{Error: "Blocked/blackhole outbound cannot be tested"}, nil
+	}
+
+	var allOutbounds []json.RawMessage
+	if allOutboundsJSON != "" {
+		if err := json.Unmarshal([]byte(allOutboundsJSON), &allOutbounds); err != nil {
+			return nil, &TestOutboundResult{Error: "Invalid allOutbounds JSON: expected an array"}, nil
+		}
+	}
+	if len(allOutbounds) == 0 {
+		allOutboundsJSON = "[" + outboundJSON + "]"
+	}
+	flat, err := xray.RuntimeOutboundSettings([]byte(allOutboundsJSON))
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := json.Unmarshal(flat, &allOutbounds); err != nil {
+		return nil, nil, errors.New("could not read projected test outbounds")
+	}
+	cfg, err := s.createTestConfig(outboundTag, allOutbounds)
+	return cfg, nil, err
+}
+
+// createTestConfig assembles the temporary runtime config with raw outbound
+// values, so even numbers in unrecognized fields survive the self-test handoff.
+func (s *OutboundService) createTestConfig(outboundTag string, allOutbounds []json.RawMessage) (*xray.Config, error) {
 	testInbound := xray.InboundConfig{
 		Tag:      "test-inbound",
 		Listen:   json_util.RawMessage(`"127.0.0.1"`),
-		Port:     testPort,
 		Protocol: "socks",
 		Settings: json_util.RawMessage(`{"auth":"noauth","udp":true}`),
 	}
 
-	// Outbounds: copy all, but set noKernelTun=true for WireGuard outbounds
-	processedOutbounds := make([]any, len(allOutbounds))
-	for i, ob := range allOutbounds {
-		outbound, ok := ob.(map[string]any)
-		if !ok {
-			processedOutbounds[i] = ob
+	for i, raw := range allOutbounds {
+		var outbound map[string]json.RawMessage
+		if json.Unmarshal(raw, &outbound) != nil {
 			continue
 		}
-		if protocol, ok := outbound["protocol"].(string); ok && protocol == "wireguard" {
-			// Set noKernelTun to true for WireGuard outbounds
-			if settings, ok := outbound["settings"].(map[string]any); ok {
-				settings["noKernelTun"] = true
-			} else {
-				// Create settings if it doesn't exist
-				outbound["settings"] = map[string]any{
-					"noKernelTun": true,
-				}
-			}
+		var protocol string
+		if json.Unmarshal(outbound["protocol"], &protocol) != nil || protocol != "wireguard" {
+			continue
 		}
-		processedOutbounds[i] = outbound
+		// Use userspace WireGuard for the child, never for the saved template.
+		var settings map[string]json.RawMessage
+		if json.Unmarshal(outbound["settings"], &settings) != nil || settings == nil {
+			settings = make(map[string]json.RawMessage)
+		}
+		settings["noKernelTun"] = json.RawMessage(`true`)
+		encoded, err := json.Marshal(settings)
+		if err != nil {
+			return nil, errors.New("could not encode WireGuard test settings")
+		}
+		outbound["settings"] = encoded
+		allOutbounds[i], err = json.Marshal(outbound)
+		if err != nil {
+			return nil, errors.New("could not encode WireGuard test outbound")
+		}
 	}
-	outboundsJSON, _ := json.Marshal(processedOutbounds)
+	outboundsJSON, err := json.Marshal(allOutbounds)
+	if err != nil {
+		return nil, errors.New("could not encode test outbounds")
+	}
 
 	// Create routing rule to route all traffic through test outbound
 	routingRules := []map[string]any{
@@ -320,13 +330,13 @@ func (s *OutboundService) createTestConfig(outboundTag string, allOutbounds []an
 		InboundConfigs: []xray.InboundConfig{
 			testInbound,
 		},
-		OutboundConfigs: json_util.RawMessage(string(outboundsJSON)),
+		OutboundConfigs: json_util.RawMessage(outboundsJSON),
 		RouterConfig:    json_util.RawMessage(string(routingJSON)),
 		Policy:          json_util.RawMessage(`{}`),
 		Stats:           json_util.RawMessage(`{}`),
 	}
 
-	return cfg
+	return cfg, nil
 }
 
 // testConnection tests the connection through the proxy and measures delay.
