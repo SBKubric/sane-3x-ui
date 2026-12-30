@@ -24,7 +24,7 @@ export XDG_CONFIG_HOME="$scratch/config" TEST_TELEMETRY_DIR="$scratch/telemetry"
 export HANDOFF_CONTRACTS_V1="$root/fleet/contracts/v1"
 module="$scratch/src"
 mkdir -p "$TMPDIR" "$module/internal/descriptorhandoff"
-for pkg in fleet/internal/feed fleet/internal/control/profileack managed/profile; do
+for pkg in fleet/internal/accounting fleet/internal/feed fleet/internal/feed/delivery fleet/internal/feed/delivery/vlesslist fleet/internal/feed/handoff fleet/internal/control/profileack managed/profile; do
     dest="$module/${pkg#fleet/}"
     mkdir -p "$dest"
     for src in "$root/$pkg/"*.go; do
