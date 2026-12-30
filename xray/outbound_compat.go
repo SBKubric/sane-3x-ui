@@ -365,7 +365,7 @@ func rejectShadowsocksUoT(raw json.RawMessage) error {
 	// Only the legacy AEAD-2022 branch applied UoT. Do not infer support
 	// from the presence of the option in JSON: the pinned reader ignores it.
 	if old.UoT && strings.HasPrefix(old.Method, "2022-") {
-		return errors.New("Shadowsocks 2022 UoT is not supported by the target Xray core; roll back the upgrade or update the outbound")
+		return errors.New("unsupported Shadowsocks 2022 UoT for the target Xray core; roll back the upgrade or update the outbound")
 	}
 	return nil
 }
