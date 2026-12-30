@@ -10,32 +10,32 @@ import (
 
 func awgFixture() (*model.AwgServer, []model.AwgClient) {
 	return &model.AwgServer{
-			Enable: true, InterfaceName: "awg0", ListenPort: 55200, MTU: 1420,
-			PrivateKey: "AWG_PRIV", PublicKey: "AWG_PUB",
-			IPv4Address: "10.66.66.1/24", IPv4Pool: "10.66.66.0/24",
-			IPv6Enabled: true, IPv6Address: "2a00::1/112", IPv6Pool: "2a00::/112",
-			Jc: 4, Jmin: 50, Jmax: 1000, H1: "1", H2: "2", H3: "3", H4: "4",
-			RouteViaXray: true, XrayInboundTag: "awg-tproxy-in", XrayTproxyPort: 12345,
-		}, []model.AwgClient{
-			{UUID: "a-1", Name: "alice", Email: "alice", Enable: true, PublicKey: "A1",
-				IPv4Address: "10.66.66.2/32", Upload: 111, Download: 222, AllTime: 333},
-			{UUID: "a-2", Name: "bob", Email: "bob", Enable: false, PublicKey: "A2",
-				IPv4Address: "10.66.66.3/32", ForwardedPorts: "37015"},
-		}
+		Enable: true, InterfaceName: "awg0", ListenPort: 55200, MTU: 1420,
+		PrivateKey: "AWG_PRIV", PublicKey: "AWG_PUB",
+		IPv4Address: "10.66.66.1/24", IPv4Pool: "10.66.66.0/24",
+		IPv6Enabled: true, IPv6Address: "2a00::1/112", IPv6Pool: "2a00::/112",
+		Jc: 4, Jmin: 50, Jmax: 1000, H1: "1", H2: "2", H3: "3", H4: "4",
+		RouteViaXray: true, XrayInboundTag: "awg-tproxy-in", XrayTproxyPort: 12345,
+	}, []model.AwgClient{
+		{UUID: "a-1", Name: "alice", Email: "alice", Enable: true, PublicKey: "A1",
+			IPv4Address: "10.66.66.2/32", Upload: 111, Download: 222, AllTime: 333},
+		{UUID: "a-2", Name: "bob", Email: "bob", Enable: false, PublicKey: "A2",
+			IPv4Address: "10.66.66.3/32", ForwardedPorts: "37015"},
+	}
 }
 
 func wgFixture() (*model.WgServer, []model.WgClient) {
 	return &model.WgServer{
-			Enable: false, InterfaceName: "wg0", ListenPort: 51820, MTU: 1420,
-			PrivateKey: "WG_PRIV", PublicKey: "WG_PUB",
-			IPv4Address: "10.77.77.1/24", IPv4Pool: "10.77.77.0/24",
-			XrayInboundTag: "wg-tproxy-in", XrayTproxyPort: 12346,
-		}, []model.WgClient{
-			// Same label as an AWG client on purpose: emails are unique per
-			// server in the merged table, not globally.
-			{UUID: "w-1", Name: "alice", Email: "alice", Enable: true, PublicKey: "W1",
-				IPv4Address: "10.77.77.2/32"},
-		}
+		Enable: false, InterfaceName: "wg0", ListenPort: 51820, MTU: 1420,
+		PrivateKey: "WG_PRIV", PublicKey: "WG_PUB",
+		IPv4Address: "10.77.77.1/24", IPv4Pool: "10.77.77.0/24",
+		XrayInboundTag: "wg-tproxy-in", XrayTproxyPort: 12346,
+	}, []model.WgClient{
+		// Same label as an AWG client on purpose: emails are unique per
+		// server in the merged table, not globally.
+		{UUID: "w-1", Name: "alice", Email: "alice", Enable: true, PublicKey: "W1",
+			IPv4Address: "10.77.77.2/32"},
+	}
 }
 
 func initFixtureDB(t *testing.T) {

@@ -10,9 +10,8 @@ xui_folder="${XUI_MAIN_FOLDER:=/usr/local/x-ui}"
 xui_service="${XUI_SERVICE:=/etc/systemd/system}"
 
 # Resolve the directory the script lives in. When the script is piped via
-# `bash <(curl ...)` this resolves to /dev/fd/N — the local-source detector
-# below will then find no source files and fall back to GitHub.
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || SCRIPT_DIR=""
+# `bash <(curl ...)` the local-source detector rejects the descriptor name.
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]:-}")" 2>/dev/null && pwd -P)" || SCRIPT_DIR=""
 
 # Returns 0 when update.sh is being run from inside a cloned 3ax-ui git
 # checkout. Mirrors install.sh — see comment there for the BASH_SOURCE
@@ -26,7 +25,7 @@ is_local_source_install() {
     [[ -f "$SCRIPT_DIR/main.go" ]] || return 1
     [[ -f "$SCRIPT_DIR/go.mod" ]] || return 1
     [[ -d "$SCRIPT_DIR/web" ]] || return 1
-    [[ -d "$SCRIPT_DIR/.git" ]] || return 1
+    [[ -d "$SCRIPT_DIR/.git" || -f "$SCRIPT_DIR/.git" ]] || return 1
     return 0
 }
 
@@ -1177,88 +1176,8 @@ fail2ban_sshd_journal() {
         "[sshd]" "backend = systemd" >"${__override}"
 }
 
-xray_release_arch() {
-    case "$(arch)" in
-        amd64) echo "64" ;;
-        386) echo "32" ;;
-        arm64) echo "arm64-v8a" ;;
-        armv7) echo "arm32-v7a" ;;
-        armv6) echo "arm32-v6" ;;
-        armv5) echo "arm32-v5" ;;
-        s390x) echo "s390x" ;;
-        *) echo "" ;;
-    esac
-}
-
-# Translates the panel's arch label to the filename the panel uses for the
-# bundled xray binary (panel looks up bin/xray-linux-{FNAME}).
-xray_panel_arch() {
-    case "$(arch)" in
-        amd64) echo "amd64" ;;
-        386) echo "386" ;;
-        arm64) echo "arm64" ;;
-        armv7|armv6|armv5) echo "arm" ;;
-        s390x) echo "s390x" ;;
-        *) echo "" ;;
-    esac
-}
-
 # Pinned mtg (MTProto FakeTLS sidecar, github.com/9seconds/mtg) version.
 MTG_VER="2.2.8"
-
-# Pinned xray-core (github.com/XTLS/Xray-core) version. One source of truth:
-# it builds the download URL and decides whether the copy already on disk is
-# worth replacing.
-XRAY_VER="26.3.27"
-
-# installed_xray_version prints the version of the xray binary at $1, or
-# nothing when there is no binary to ask.
-installed_xray_version() {
-    local bin="$1"
-    [[ -x "$bin" ]] || return 1
-    "$bin" -version 2>/dev/null | head -n1 | awk '{print $2}'
-}
-
-# xray_is_current reports whether the binary at $1 is already the pinned
-# release or newer. Newer counts: an operator who upgraded xray by hand is not
-# asking for it to be put back.
-xray_is_current() {
-    local have
-    have=$(installed_xray_version "$1") || return 1
-    [[ -n "$have" ]] || return 1
-    [[ "$(printf '%s\n%s\n' "$XRAY_VER" "$have" | sort -V | head -n1)" == "$XRAY_VER" ]]
-}
-
-# fetch_geo_file refreshes one geo-data file, and only when the server has
-# something newer. The six of them come to about 145 MB, which used to be
-# downloaded again on every single update.
-#
-# `-z` sends If-Modified-Since from the file's timestamp and `-R` sets that
-# timestamp from the server's Last-Modified — the two are a pair, and without
-# the second the first has nothing to ask about. A 304 leaves the file on disk
-# untouched.
-#
-# The reachability prompt is only for a file we do not have. Once there is a
-# usable copy, a server that cannot be reached is not worth stopping an update
-# over.
-fetch_geo_file() {
-    local dest="$1" url="$2" label="$3" code
-    if [[ ! -f "$dest" ]]; then
-        check_url_or_skip "$url" "$label" || return 0
-        if ${curl_bin:-curl} -4sfLRo "$dest" "$url"; then
-            echo -e "  ${label}: downloaded"
-        else
-            echo -e "  ${yellow}${label}: could not be downloaded${plain}"
-        fi
-        return 0
-    fi
-    code=$(${curl_bin:-curl} -4sfLR -z "$dest" -o "$dest" -w '%{http_code}' "$url" 2>/dev/null)
-    case "$code" in
-        304) echo -e "  ${label}: up to date" ;;
-        200) echo -e "  ${green}${label}: updated${plain}" ;;
-        *)   echo -e "  ${yellow}${label}: kept the copy on disk (HTTP ${code:-none})${plain}" ;;
-    esac
-}
 
 # mtg release-asset arch (empty = no prebuilt binary; s390x has none, armv5
 # falls back to the armv6 build).
@@ -1384,323 +1303,53 @@ install_mtg() {
     return 0
 }
 
-# Downloads xray binary + geo data files into the given target directory.
-# Mirrors the logic in DockerInit.sh — same xray version (v26.3.27), same
-# geo-data sources.
-download_xray_and_geo() {
-    local target_bin_dir="$1"
-    local xray_arch xray_fname xray_url
-    xray_arch=$(xray_release_arch)
-    xray_fname=$(xray_panel_arch)
-    if [[ -z "$xray_arch" || -z "$xray_fname" ]]; then
-        echo -e "${red}No prebuilt xray-core for arch $(arch).${plain}"
-        return 1
-    fi
-    if ! _command_exists unzip; then
-        echo -e "${yellow}Installing unzip (needed to extract xray-core)...${plain}"
-        case "${release}" in
-            ubuntu|debian|armbian) apt-get install -y -q unzip >/dev/null 2>&1 ;;
-            arch|manjaro|parch)    pacman -Sy --noconfirm unzip >/dev/null 2>&1 ;;
-            alpine)                apk add unzip >/dev/null 2>&1 ;;
-            opensuse-tumbleweed)   zypper install -y unzip >/dev/null 2>&1 ;;
-            *)                     dnf install -y -q unzip >/dev/null 2>&1 || yum install -y unzip >/dev/null 2>&1 ;;
-        esac
-    fi
-
-    mkdir -p "$target_bin_dir"
-    local tmp_zip="/tmp/xray-core.$$.zip"
-    local xray_bin="$target_bin_dir/xray-linux-${xray_fname}"
-    xray_url="https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VER}/Xray-linux-${xray_arch}.zip"
-
-    # Twenty megabytes for a binary that is very often already there, and on
-    # the local-source path it used to be thrown away straight afterwards by
-    # the restore of the preserved copy.
-    if xray_is_current "$xray_bin"; then
-        echo -e "${green}xray-core $(installed_xray_version "$xray_bin") already installed, not downloading it again.${plain}"
-    else
-        # xray binary is mandatory — without it the panel can't run any
-        # protocol. Probe the URL up-front so the user gets a clean prompt
-        # instead of waiting through curl's full retry loop on a dead host.
-        if ! check_url_or_skip "$xray_url" "xray-core binary"; then
-            echo -e "${red}Cannot proceed without xray-core — aborting xray bundle download.${plain}"
-            return 1
-        fi
-        echo -e "${green}Downloading xray-core ${xray_url}...${plain}"
-        if ! ${curl_bin} -4fLRo "$tmp_zip" "$xray_url"; then
-            rm -f "$tmp_zip"
-            echo -e "${red}Failed to download xray-core.${plain}"
-            return 1
-        fi
-        (cd "$target_bin_dir" && unzip -o "$tmp_zip" >/dev/null) || {
-            rm -f "$tmp_zip"
-            echo -e "${red}Failed to unzip xray-core.${plain}"
-            return 1
-        }
-        rm -f "$tmp_zip"
-        # The zip carries its own geo files, which are the ones we replace
-        # below. Only worth removing when there has actually been a zip —
-        # doing it unconditionally would force a fresh 145 MB every run.
-        rm -f "$target_bin_dir/geoip.dat" "$target_bin_dir/geosite.dat"
-        if [[ -f "$target_bin_dir/xray" ]]; then
-            mv -f "$target_bin_dir/xray" "$xray_bin"
-            chmod +x "$xray_bin"
-        fi
-    fi
-
-    echo -e "${green}Checking geo data...${plain}"
-    fetch_geo_file "$target_bin_dir/geoip.dat" \
-        "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" \
-        "geoip.dat (Loyalsoldier)"
-    fetch_geo_file "$target_bin_dir/geosite.dat" \
-        "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" \
-        "geosite.dat (Loyalsoldier)"
-    fetch_geo_file "$target_bin_dir/geoip_IR.dat" \
-        "https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat" \
-        "geoip_IR.dat (Iran rules)"
-    fetch_geo_file "$target_bin_dir/geosite_IR.dat" \
-        "https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geosite.dat" \
-        "geosite_IR.dat (Iran rules)"
-    fetch_geo_file "$target_bin_dir/geoip_RU.dat" \
-        "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat" \
-        "geoip_RU.dat (Russia rules)"
-    fetch_geo_file "$target_bin_dir/geosite_RU.dat" \
-        "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat" \
-        "geosite_RU.dat (Russia rules)"
-    return 0
-}
-
-# Wrapper around download_xray_and_geo that, in debug mode only, reuses
-# an existing xray + geo bundle from well-known cache locations
-# (${xui_folder}/bin, $SCRIPT_DIR/build/bin, $SCRIPT_DIR/target/bin) without
-# going near the network at all. A normal update still calls through, where
-# the pinned xray version and the geo files' timestamps decide what, if
-# anything, is actually worth fetching.
-fetch_xray_bundle_smart() {
-    local target_bin_dir="$1"
-    local panel_fname
-    panel_fname=$(xray_panel_arch)
-
-    if [[ "${XUI_DEBUG_MODE:-}" == "1" && -n "$panel_fname" ]]; then
-        if [[ -f "$target_bin_dir/xray-linux-${panel_fname}" ]]; then
-            echo -e "${green}xray-core + geo data already in ${target_bin_dir}, skipping download.${plain}"
-            return 0
-        fi
-        local src_dir
-        for src_dir in "$SCRIPT_DIR/build/bin" "$SCRIPT_DIR/target/bin"; do
-            if [[ -f "$src_dir/xray-linux-${panel_fname}" ]]; then
-                echo -e "${green}Reusing xray + geo bundle from ${src_dir}.${plain}"
-                mkdir -p "$target_bin_dir"
-                cp -f "$src_dir"/* "$target_bin_dir/" 2>/dev/null || true
-                return 0
-            fi
-        done
-    fi
-
-    download_xray_and_geo "$target_bin_dir"
-}
-
-# Ensures a Go toolchain ≥ 1.21 is on PATH. With Go ≥ 1.21 the GOTOOLCHAIN=auto
-# default makes `go build` self-bootstrap the version pinned in go.mod, so we
-# only need a recent-enough bootstrap here.
-ensure_go() {
-    local need_install=1
-    if _command_exists go; then
-        local v
-        v=$(go env GOVERSION 2>/dev/null | sed -E 's/^go//')
-        if [[ -n "$v" ]]; then
-            local min_version="1.21.0"
-            if [[ "$(printf '%s\n' "$min_version" "$v" | sort -V | head -n1)" == "$min_version" ]]; then
-                need_install=0
-            fi
-        fi
-    fi
-
-    if [[ $need_install -eq 0 ]]; then
-        echo -e "${green}Existing Go toolchain detected: $(go env GOVERSION 2>/dev/null)${plain}"
-        return 0
-    fi
-
-    local goarch
-    case "$(arch)" in
-        amd64)        goarch="amd64" ;;
-        386)          goarch="386" ;;
-        arm64)        goarch="arm64" ;;
-        armv6|armv7)  goarch="armv6l" ;;
-        s390x)        goarch="s390x" ;;
-        *)
-            echo -e "${red}No prebuilt Go binary for arch $(arch).${plain}"
-            return 1
-            ;;
-    esac
-
-    local go_version="1.26.2"
-    local go_url="https://go.dev/dl/go${go_version}.linux-${goarch}.tar.gz"
-    local tmp_tgz="/tmp/go-bootstrap.$$.tar.gz"
-
-    if ! check_url_or_skip "$go_url" "Go ${go_version} bootstrap"; then
-        return 1
-    fi
-    echo -e "${green}Installing Go ${go_version} from ${go_url}...${plain}"
-    if ! ${curl_bin} -4fLRo "$tmp_tgz" "$go_url"; then
-        rm -f "$tmp_tgz"
-        echo -e "${red}Failed to download Go ${go_version}.${plain}"
-        return 1
-    fi
-    rm -rf /usr/local/go
-    if ! tar -C /usr/local -xzf "$tmp_tgz"; then
-        rm -f "$tmp_tgz"
-        echo -e "${red}Failed to extract Go ${go_version}.${plain}"
-        return 1
-    fi
-    rm -f "$tmp_tgz"
-    export PATH="/usr/local/go/bin:$PATH"
-    if ! _command_exists go; then
-        echo -e "${red}Go installed but not on PATH.${plain}"
-        return 1
-    fi
-    echo -e "${green}Go installed: $(go version)${plain}"
-    return 0
-}
-
-# Builds the panel binary from the local source tree and assembles the same
-# directory layout the GitHub release tarball would extract into. After this
-# returns successfully, update_x-ui's existing post-extract logic (chmod,
-# service install, etc.) takes over unchanged with CWD = ${xui_folder}.
+# Only the detected checkout can supply the source-build helper. It is not a
+# dependency of the standalone GitHub-release bootstrap.
 update_x-ui_from_source() {
-    echo -e "${green}Local source detected at ${SCRIPT_DIR} — building from source...${plain}"
-    if ! ensure_go; then
-        echo -e "${yellow}Falling back to GitHub release download.${plain}"
+    local helper="$SCRIPT_DIR/tools/s01/source-build.sh"
+    if [[ $SCRIPT_DIR != /* || -L $SCRIPT_DIR/tools || -L $SCRIPT_DIR/tools/s01 ||
+          ! -f $helper || -L $helper ]]; then
+        echo "S01: source-build helper missing from $SCRIPT_DIR" >&2
         return 1
     fi
-
-    local build_version
-    build_version=$(cd "$SCRIPT_DIR" && git describe --tags --always --dirty 2>/dev/null)
-    if [[ -z "$build_version" ]]; then
-        build_version="v$(cat "$SCRIPT_DIR/config/version" 2>/dev/null || echo unknown)"
-    fi
-    echo -e "${green}Building x-ui (version ${build_version})...${plain}"
-
-    (cd "$SCRIPT_DIR" && \
-     GOTOOLCHAIN=auto CGO_ENABLED=1 go build \
-         -ldflags "-w -s -X 'github.com/coinman-dev/3ax-ui/v2/config.version=${build_version}'" \
-         -o "$SCRIPT_DIR/build/x-ui" main.go) || {
-        echo -e "${red}go build failed — falling back to GitHub release.${plain}"
-        return 1
-    }
-
-    # Replace only the files we own. x-ui.db (panel database) and bin/
-    # (xray + geo data) survive across updates so we don't wipe user data
-    # or trigger pointless multi-MB redownloads.
-    mkdir -p "${xui_folder}/bin"
-    rm -f "${xui_folder}/x-ui" \
-          "${xui_folder}/x-ui.sh" \
-          "${xui_folder}/x-ui.service" \
-          "${xui_folder}/x-ui.service.debian" \
-          "${xui_folder}/x-ui.service.arch" \
-          "${xui_folder}/x-ui.service.rhel" \
-          "${xui_folder}/x-ui.rc"
-    cp -f "$SCRIPT_DIR/build/x-ui"           "${xui_folder}/x-ui"
-    cp -f "$SCRIPT_DIR/x-ui.sh"              "${xui_folder}/x-ui.sh"
-    [[ -f "$SCRIPT_DIR/x-ui.service.debian" ]] && cp -f "$SCRIPT_DIR/x-ui.service.debian" "${xui_folder}/"
-    [[ -f "$SCRIPT_DIR/x-ui.service.arch"   ]] && cp -f "$SCRIPT_DIR/x-ui.service.arch"   "${xui_folder}/"
-    [[ -f "$SCRIPT_DIR/x-ui.service.rhel"   ]] && cp -f "$SCRIPT_DIR/x-ui.service.rhel"   "${xui_folder}/"
-    [[ -f "$SCRIPT_DIR/x-ui.rc"             ]] && cp -f "$SCRIPT_DIR/x-ui.rc"             "${xui_folder}/"
-
-    if ! fetch_xray_bundle_smart "${xui_folder}/bin"; then
-        echo -e "${red}Failed to fetch xray-core for the local-source update.${plain}"
-        return 1
-    fi
-
-    tag_version="${build_version}"
-    return 0
+    tag_version=$(
+        # shellcheck source=tools/s01/source-build.sh
+        source "$helper" && s01_source_build "$SCRIPT_DIR" "$xui_folder" "$(arch)" "${curl_bin:-curl}" "$release"
+    )
 }
 
 update_x-ui() {
-    cd ${xui_folder%/x-ui}/
     local xray_backup=""
     local xray_backup_name=""
 
     if [ -f "${xui_folder}/x-ui" ]; then
-        current_xui_version=$(${xui_folder}/x-ui -v)
+        current_xui_version=$("${xui_folder}/x-ui" -v)
         echo -e "${green}Current x-ui version: ${current_xui_version}${plain}"
     else
         _fail "ERROR: Current x-ui version: unknown"
     fi
 
-    # Local-source update path — build from cloned repo, skip the GitHub
-    # download. Mirrors the GitHub-release flow's pre-/post-install hooks
-    # (xray binary preservation, service-unit reinstall, x-ui.sh reinstall,
-    # owner / permission fixups, config_after_update).
     if is_local_source_install; then
-        echo -e "${green}Preserving xray binary before update...${plain}"
-        if [[ -e ${xui_folder}/ ]]; then
-            for candidate in "${xui_folder}"/bin/xray-linux-*; do
-                if [[ -f "$candidate" ]]; then
-                    xray_backup_name=$(basename "$candidate")
-                    xray_backup="/tmp/${xray_backup_name}.xui-update.$$"
-                    if cp -f "$candidate" "$xray_backup" >/dev/null 2>&1; then
-                        echo -e "${green}Preserving existing Xray core binary: ${xray_backup_name}${plain}"
-                    else
-                        xray_backup=""
-                        xray_backup_name=""
-                    fi
-                    break
-                fi
-            done
+        # The source helper verifies and stages everything before stopping the
+        # running service. Do not enter the standalone release/restore path.
+        update_x-ui_from_source || _fail "Local-source update failed; no release fallback."
+        cd -- "$xui_folder" || _fail "Cannot enter ${xui_folder}."
+        install_mtg "${xui_folder}/bin"
 
-            echo -e "${green}Stopping x-ui...${plain}"
-            if [[ $release == "alpine" ]]; then
-                rc-service x-ui stop >/dev/null 2>&1
-                rc-update del x-ui >/dev/null 2>&1
-                rm -f /etc/init.d/x-ui >/dev/null 2>&1
-            else
-                systemctl stop x-ui >/dev/null 2>&1
-                systemctl disable x-ui >/dev/null 2>&1
-                rm ${xui_service}/x-ui.service -f >/dev/null 2>&1
-                systemctl daemon-reload >/dev/null 2>&1
-            fi
-        fi
+        cp -f "${xui_folder}/x-ui.sh" /usr/bin/x-ui >/dev/null 2>&1
+        chmod +x "${xui_folder}/x-ui.sh" >/dev/null 2>&1
+        chmod +x /usr/bin/x-ui >/dev/null 2>&1
+        mkdir -p /var/log/x-ui >/dev/null 2>&1
+        chown -R root:root "${xui_folder}" >/dev/null 2>&1
+        [ -f "${xui_folder}/bin/config.json" ] && chmod 640 "${xui_folder}/bin/config.json" >/dev/null 2>&1
 
-        if update_x-ui_from_source; then
-            cd "${xui_folder}" >/dev/null 2>&1
-            chmod +x x-ui >/dev/null 2>&1
-            if [[ $(arch) == "armv5" || $(arch) == "armv6" || $(arch) == "armv7" ]]; then
-                mv bin/xray-linux-$(arch) bin/xray-linux-arm >/dev/null 2>&1
-                chmod +x bin/xray-linux-arm >/dev/null 2>&1
-            fi
-            chmod +x x-ui >/dev/null 2>&1
-            [ -f bin/xray-linux-$(arch) ] && chmod +x bin/xray-linux-$(arch) >/dev/null 2>&1
-            # Only if it went missing. bin/ is not wiped on this path, and
-            # the fetch above leaves a current xray where it is and replaces
-            # an outdated one — copying the old binary back over either would
-            # undo the upgrade this run just made.
-            if [[ -n "$xray_backup" && -n "$xray_backup_name" && -f "$xray_backup" ]]; then
-                if [[ ! -f "bin/${xray_backup_name}" ]]; then
-                    cp -f "$xray_backup" "bin/${xray_backup_name}" >/dev/null 2>&1 && \
-                        chmod +x "bin/${xray_backup_name}" >/dev/null 2>&1
-                fi
-                rm -f "$xray_backup" >/dev/null 2>&1
-            fi
-            # Ensure the mtg MTProto sidecar is present (the local-source build
-            # only fetches xray). No-op if already installed; non-fatal.
-            install_mtg "${xui_folder}/bin"
-
-            cp -f "${xui_folder}/x-ui.sh" /usr/bin/x-ui >/dev/null 2>&1
-            chmod +x ${xui_folder}/x-ui.sh >/dev/null 2>&1
-            chmod +x /usr/bin/x-ui >/dev/null 2>&1
-            mkdir -p /var/log/x-ui >/dev/null 2>&1
-            chown -R root:root ${xui_folder} >/dev/null 2>&1
-            [ -f "${xui_folder}/bin/config.json" ] && chmod 640 ${xui_folder}/bin/config.json >/dev/null 2>&1
-
-            update_x-ui_install_service
-            config_after_update
-            update_x-ui_print_footer
-            return
-        fi
-        echo -e "${yellow}Local-source update did not complete — falling back to GitHub release.${plain}"
-        # Fall through to the GitHub-release flow.
+        update_x-ui_install_service
+        config_after_update
+        update_x-ui_print_footer
+        return
     fi
 
+    cd ${xui_folder%/x-ui}/
     echo -e "${green}Downloading new x-ui version...${plain}"
 
     if [[ "$1" == "--beta" || "$1" == "--pre" ]]; then

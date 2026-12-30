@@ -152,48 +152,9 @@ jobs:
                   cp x-ui.service.rhel x-ui/
                   cp x-ui.sh x-ui/
                   mv x-ui/xui-release x-ui/x-ui
-                  mkdir x-ui/bin
+                  # The packager runs on the host, not on the cross-build target.
+                  (unset GOOS GOARCH GOARM && CGO_ENABLED=0 GOTOOLCHAIN=local go run ./tools/s01/dist.go linux "${{ matrix.platform }}" x-ui/bin) || exit
                   cd x-ui/bin
-
-                  # Download dependencies
-                  Xray_URL="https://github.com/XTLS/Xray-core/releases/download/v26.3.27/"
-                  if [ "${{ matrix.platform }}" == "amd64" ]; then
-                    wget -q ${Xray_URL}Xray-linux-64.zip
-                    unzip Xray-linux-64.zip
-                    rm -f Xray-linux-64.zip
-                  elif [ "${{ matrix.platform }}" == "arm64" ]; then
-                    wget -q ${Xray_URL}Xray-linux-arm64-v8a.zip
-                    unzip Xray-linux-arm64-v8a.zip
-                    rm -f Xray-linux-arm64-v8a.zip
-                  elif [ "${{ matrix.platform }}" == "armv7" ]; then
-                    wget -q ${Xray_URL}Xray-linux-arm32-v7a.zip
-                    unzip Xray-linux-arm32-v7a.zip
-                    rm -f Xray-linux-arm32-v7a.zip
-                  elif [ "${{ matrix.platform }}" == "armv6" ]; then
-                    wget -q ${Xray_URL}Xray-linux-arm32-v6.zip
-                    unzip Xray-linux-arm32-v6.zip
-                    rm -f Xray-linux-arm32-v6.zip
-                  elif [ "${{ matrix.platform }}" == "386" ]; then
-                    wget -q ${Xray_URL}Xray-linux-32.zip
-                    unzip Xray-linux-32.zip
-                    rm -f Xray-linux-32.zip
-                  elif [ "${{ matrix.platform }}" == "armv5" ]; then
-                    wget -q ${Xray_URL}Xray-linux-arm32-v5.zip
-                    unzip Xray-linux-arm32-v5.zip
-                    rm -f Xray-linux-arm32-v5.zip
-                  elif [ "${{ matrix.platform }}" == "s390x" ]; then
-                    wget -q ${Xray_URL}Xray-linux-s390x.zip
-                    unzip Xray-linux-s390x.zip
-                    rm -f Xray-linux-s390x.zip
-                  fi
-                  rm -f geoip.dat geosite.dat
-                  wget -q https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
-                  wget -q https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
-                  wget -q -O geoip_IR.dat https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat
-                  wget -q -O geosite_IR.dat https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geosite.dat
-                  wget -q -O geoip_RU.dat https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat
-                  wget -q -O geosite_RU.dat https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat
-                  mv xray xray-linux-${{ matrix.platform }}
 
                   # MTProto sidecar. amd64/arm64 get the multi-user mtg-multi fork
                   # (dolonet/mtg-multi, latest release — many client secrets on one
@@ -320,22 +281,10 @@ jobs:
               run: |
                   mkdir x-ui
                   Copy-Item xui-release.exe x-ui\x-ui.exe
-                  mkdir x-ui\bin
+                  $env:GOTOOLCHAIN = 'local'
+                  go run ./tools/s01/dist.go windows '${{ matrix.platform }}' x-ui/bin
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                   cd x-ui\bin
-
-                  # Download Xray for Windows
-                  $Xray_URL = "https://github.com/XTLS/Xray-core/releases/download/v26.3.27/"
-                  Invoke-WebRequest -Uri "${Xray_URL}Xray-windows-64.zip" -OutFile "Xray-windows-64.zip"
-                  Expand-Archive -Path "Xray-windows-64.zip" -DestinationPath .
-                  Remove-Item "Xray-windows-64.zip"
-                  Remove-Item geoip.dat, geosite.dat -ErrorAction SilentlyContinue
-                  Invoke-WebRequest -Uri "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" -OutFile "geoip.dat"
-                  Invoke-WebRequest -Uri "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" -OutFile "geosite.dat"
-                  Invoke-WebRequest -Uri "https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geoip.dat" -OutFile "geoip_IR.dat"
-                  Invoke-WebRequest -Uri "https://github.com/chocolate4u/Iran-v2ray-rules/releases/latest/download/geosite.dat" -OutFile "geosite_IR.dat"
-                  Invoke-WebRequest -Uri "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat" -OutFile "geoip_RU.dat"
-                  Invoke-WebRequest -Uri "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat" -OutFile "geosite_RU.dat"
-                  Rename-Item xray.exe xray-windows-amd64.exe
 
                   # Download mtg (MTProto FakeTLS sidecar) for Windows. mtg's
                   # Windows binary name is mtg-windows-amd64.exe (see the mtproto
