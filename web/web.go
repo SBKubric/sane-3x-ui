@@ -246,7 +246,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 		"i18n": i18nWebFunc,
 	}
 	engine.SetFuncMap(funcMap)
-	engine.Use(locale.LocalizerMiddleware())
+	defer UseRequestLocale(engine)()
 
 	// set static files and template
 	if config.IsDebug() {

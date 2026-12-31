@@ -196,7 +196,7 @@ func (s *Server) initRouter() (*gin.Engine, error) {
 	}
 
 	// set per-request localizer from headers/cookies
-	engine.Use(locale.LocalizerMiddleware())
+	defer webpkg.UseRequestLocale(engine)()
 
 	// register i18n function similar to web server
 	i18nWebFunc := func(key string, params ...string) string {
