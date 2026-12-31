@@ -20,7 +20,7 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/migrations/registered.go \
+for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgpublish/record.go fleet/migrations/registered.go \
   fleet/migrations/e08/0300_published_projection.sql tests/fleet/descriptor_handoff/testdata/publication_test.go \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
@@ -40,9 +40,9 @@ module=$scratch/fleet
 mkdir -p "$module/internal/descriptorhandoff"
 # Original module files, untouched: lib/pq and the module path come from the real go.mod/go.sum.
 cp "$root/fleet/go.mod" "$root/fleet/go.sum" "$module/"
-# Non-test production sources only (same set as run.sh, plus pgread and migrations).
+# Non-test production sources only (same set as run.sh, plus pgpublish, pgread and migrations).
 for pkg in fleet/internal/accounting fleet/internal/feed fleet/internal/feed/delivery fleet/internal/feed/delivery/vlesslist \
-  fleet/internal/feed/handoff fleet/internal/feed/pgread fleet/internal/control/profileack managed/profile fleet/migrations; do
+  fleet/internal/feed/handoff fleet/internal/feed/pgread fleet/internal/feed/pgpublish fleet/internal/control/profileack managed/profile fleet/migrations; do
   dest=$scratch/${pkg}
   [[ $pkg == fleet/* ]] && dest=$module/${pkg#fleet/}
   mkdir -p "$dest"
