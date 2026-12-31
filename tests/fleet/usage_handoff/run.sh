@@ -23,7 +23,7 @@ for pkg in managed/usage managed/usage/delivery fleet/internal/accounting fleet/
     [[ $file == *_test.go ]] || cp "$file" "$scratch/$pkg/"
   done
 done
-for dir in e02 e07; do
+for dir in e02 e07 e08; do
   mkdir "$scratch/fleet/migrations/$dir"
   cp "$root/fleet/migrations/$dir"/*.sql "$scratch/fleet/migrations/$dir/"
 done
@@ -93,5 +93,5 @@ dock cp "$bin" "$id:/tmp/pg-parent.test"
 named=TestUsageTransportJoint
 run env -i FLEET_USAGE_TEST_PG=yes /tmp/pg-parent.test -test.v -test.timeout=55s -test.run="^${named}$" |tee "$PWD/${named}.log"
 grep -q "^--- PASS: ${named} " "$PWD/${named}.log"
-test "$(run psql -X -w -At -d fleet_owner_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203}'
-printf 'Seven migration entries verified in separate session\n'
+test "$(run psql -X -w -At -d fleet_owner_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300}'
+printf 'Eight migration entries verified in separate session\n'

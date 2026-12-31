@@ -1,0 +1,50 @@
+# PostgreSQL-to-list integration journey
+
+`postgres.sh` runs `TestPublicationPostgresJourney`
+(`testdata/publication_test.go`, tags `fleet_descriptor_handoff` and
+`fleet_publication_pg`) against a single-use, socket-only PostgreSQL 17.5
+container. It proves the real chain `pgread.New` → `handoff.NewManaged` over
+`httptest` with synthetic data. It is not proof of real authorities or of
+live client acceptance. `run.sh` is unchanged.
+
+## Run
+
+```sh
+FLEET_TEST_POSTGRES=1 TMPDIR=/abs/private/tmp GOCACHE=/abs/private/gocache \
+  bash tests/fleet/descriptor_handoff/postgres.sh
+```
+
+No arguments, database names, DSNs or targets are accepted. `TMPDIR` and
+`GOCACHE` must be absolute, existing, caller-owned and closed to group/others.
+A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
+`GOPROXY=off`, `-mod=readonly`, so nothing touches the network.
+
+## What it does
+
+1. Stages non-test sources of `internal/accounting`, `feed` (+`delivery`,
+   `vlesslist`, `handoff`, `pgread`), `control/profileack`, `managed/profile`
+   and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
+   `fleet` module with the original `go.mod`/`go.sum`.
+2. Copies the six existing `*_test.go` and `testdata/publication_test.go` into
+   `internal/descriptorhandoff`.
+3. `go vet` with each tag set, then `go test -c -race` with both tags.
+4. Starts a pinned-image container (same lifecycle as `usage_handoff/run.sh`):
+   label `fleet.publication.handoff=<scratch>`, `--network=none`, no host
+   mounts, no published ports, tmpfs data, `listen_addresses` empty. Label,
+   network mode, ports and mounts are verified through `docker inspect`.
+5. Creates `fleet_publication_test`, copies in only the test binary and four
+   official JSONs (`ct/fixtures/negotiation.json`, `cf/scenarios.golden.json`,
+   `cf/wire.golden.json`, `ce/entitlement.golden.json`) with
+   world-readable modes, and checks as `postgres` that they are readable.
+6. Runs the test as `postgres` under `env -i` with only
+   `FLEET_PUBLICATION_TEST_PG=yes` and `HANDOFF_CONTRACTS_V1=/tmp/handoff-contracts`,
+   `-test.timeout=120s` and an outer `timeout 180`.
+7. Requires `--- PASS`, rejects any SKIP, and queries
+   `fleet_core.schema_migrations` in a separate session: exactly
+   `{1,2,3,200,201,202,203,300}`.
+8. On every exit removes only the container whose id matches the saved cidfile
+   and label, verifies none remain, and prints `PG teardown confirmed`
+   (or fails with `unconfirmed`).
+
+The runner prints no data, URLs or credentials; the test log is kept only in
+the scratch directory, which is deleted on exit.
