@@ -65,17 +65,29 @@ _fail() {
     exit 2
 }
 
-# _fail_after_stop <msg> — a failure once the service has already been stopped
+_prepare_release_start() {
+    local recovery=$1 config="$xui_folder/bin/config.json"
+    echo -e "${green}Changing owner...${plain}"
+    chown -R root:root -- "$xui_folder" ||
+        _fail "ERROR: Failed to set owner of $xui_folder. x-ui was not started.${recovery:+ $recovery}"
+    if [[ -f "$config" ]]; then
+        echo -e "${green}Changing on config file permissions...${plain}"
+        chmod 640 "$config" ||
+            _fail "ERROR: Failed to set mode 640 on $config. x-ui was not started.${recovery:+ $recovery}"
+    fi
+}
+
+# _fail_after_stop <msg> [recovery] — a failure once the service has been stopped
 # and its unit removed.
 #
-# Plain _fail is safe only while nothing has been touched. Past the stop it
-# leaves the box with no service at all: no unit, disabled, nothing for
-# systemctl or the next update to restart. So put the unit back first and then
-# report — a unit pointing at a half-installed folder is still recoverable,
-# a box with no unit needs someone to ssh in.
+# Recover the unit where possible, but the service installer also starts it.
+# Leave the service stopped and report the recovery path if ownership or
+# configuration permissions cannot be set.
 _fail_after_stop() {
-    local msg=${1}
+    local msg=$1 recovery=${2:-}
     echo -e "${red}${msg}${plain}"
+    _prepare_release_start "$recovery"
+    [[ -z "$recovery" ]] || printf '%s\n' "$recovery"
     echo -e "${yellow}Reinstalling the service unit so this box keeps one...${plain}"
     update_x-ui_install_service
     exit 2
@@ -1319,9 +1331,6 @@ update_x-ui_from_source() {
 }
 
 update_x-ui() {
-    local xray_backup=""
-    local xray_backup_name=""
-
     if [ -f "${xui_folder}/x-ui" ]; then
         current_xui_version=$("${xui_folder}/x-ui" -v)
         echo -e "${green}Current x-ui version: ${current_xui_version}${plain}"
@@ -1348,6 +1357,13 @@ update_x-ui() {
         update_x-ui_print_footer
         return
     fi
+
+    local dir
+    for dir in "${xui_folder%/}" "${xui_folder%/}/bin"; do
+        if [[ -L "$dir" ]]; then
+            _fail "ERROR: Cannot unpack a release through the symbolic link $dir. The service was not stopped."
+        fi
+    done
 
     cd ${xui_folder%/x-ui}/
     echo -e "${green}Downloading new x-ui version...${plain}"
@@ -1410,6 +1426,37 @@ update_x-ui() {
         _fail "ERROR: the downloaded archive does not contain the x-ui binary. Nothing has been changed."
     fi
 
+    local xray_arch xray_member xray_name xray_live xray_backup_dir xray_backup="" xray_recovery="" xray_staged
+    xray_arch=$(arch)
+    # Release tarballs carry the ARM variant name, unlike the installed core.
+    xray_member="x-ui/bin/xray-linux-$xray_arch"
+    # Count destinations in the full listing: tar's member filter compares raw
+    # names, but extraction can write differently spelled names to one path.
+    # C quoting keeps spaces and link annotations outside the path parser.
+    if ! (set -o pipefail
+        LC_ALL=C tar -tvzf "x-ui-linux-$xray_arch.tar.gz" --numeric-owner --quoting-style=c 2>/dev/null |
+            awk -v target="$xray_member" '
+                function destination(path, parts, n, i, depth, result) {
+                    n = split(path, parts, "/")
+                    for (i = 1; i <= n; i++) {
+                        if (parts[i] == "" || parts[i] == ".") continue
+                        if (parts[i] == "..") { if (depth > 0) depth--; continue }
+                        parts[++depth] = parts[i]
+                    }
+                    for (i = 1; i <= depth; i++) result = result (i > 1 ? "/" : "") parts[i]
+                    return result
+                }
+                !match($0, /"([^"\\]|\\.)*"/) { bad = 1; next }
+                destination(substr($0, RSTART + 1, RLENGTH - 2)) == target {
+                    matches++
+                    if ($1 ~ /^-/ && $3 ~ /^[0-9]+$/ && $3 > 0) regular_nonempty++
+                }
+                END { exit !(!bad && matches == 1 && regular_nonempty == 1) }
+            '); then
+        rm -f -- "x-ui-linux-$xray_arch.tar.gz"
+        _fail "ERROR: The downloaded archive must contain exactly one non-empty regular Xray core binary at $xray_member. The service was not stopped."
+    fi
+
     # Stage the management wrapper while the box is still whole. It ships in the
     # tarball, so the usual update needs no second download at all; only a
     # tarball that predates it falls back to the raw file, and that fetch has to
@@ -1428,21 +1475,24 @@ update_x-ui() {
         fi
     fi
 
+    xray_name="xray-linux-$xray_arch"
+    case $xray_arch in armv5|armv6|armv7) xray_name=xray-linux-arm ;; esac
+    xray_live="$xui_folder/bin/$xray_name"
+
     if [[ -e ${xui_folder}/ ]]; then
-        for candidate in "${xui_folder}"/bin/xray-linux-*; do
-            if [[ -f "$candidate" ]]; then
-                xray_backup_name=$(basename "$candidate")
-                xray_backup="/tmp/${xray_backup_name}.xui-update.$$"
-                if cp -f "$candidate" "$xray_backup" >/dev/null 2>&1; then
-                    echo -e "${green}Preserving existing Xray core binary: ${xray_backup_name}${plain}"
-                else
-                    xray_backup=""
-                    xray_backup_name=""
-                    echo -e "${yellow}Failed to preserve existing Xray core binary; bundled core may be used after update.${plain}"
-                fi
-                break
+        if [[ -f "$xray_live" ]]; then
+            # Keep the verified copy outside bin, where the release unpacks.
+            xray_backup_dir=$(mktemp -d -- "${xui_folder}/.xray-update.XXXXXXXX") ||
+                _fail "ERROR: Failed to preserve existing Xray core binary: cannot create a backup directory. The service was not stopped."
+            xray_backup="$xray_backup_dir/$xray_name"
+            if ! cp -p -- "$xray_live" "$xray_backup" || ! cmp -s -- "$xray_live" "$xray_backup"; then
+                rm -f -- "$xray_backup"
+                rmdir -- "$xray_backup_dir"
+                _fail "ERROR: Failed to preserve existing Xray core binary: $xray_live. The service was not stopped."
             fi
-        done
+            xray_recovery="Xray backup for manual recovery: $xray_backup"
+            echo -e "${green}Preserving existing Xray core binary: ${xray_name}${plain}"
+        fi
 
         echo -e "${green}Stopping x-ui...${plain}"
         if [[ $release == "alpine" ]]; then
@@ -1475,8 +1525,6 @@ update_x-ui() {
         rm ${xui_folder}/x-ui.service.rhel -f >/dev/null 2>&1
         rm ${xui_folder}/x-ui -f >/dev/null 2>&1
         rm ${xui_folder}/x-ui.sh -f >/dev/null 2>&1
-        echo -e "${green}Removing old xray version...${plain}"
-        rm ${xui_folder}/bin/xray-linux-amd64 -f >/dev/null 2>&1
         echo -e "${green}Removing old README and LICENSE file...${plain}"
         rm ${xui_folder}/bin/README.md -f >/dev/null 2>&1
         rm ${xui_folder}/bin/LICENSE -f >/dev/null 2>&1
@@ -1489,34 +1537,41 @@ update_x-ui() {
     # Both steps are load-bearing and used to fail silently: the old version is
     # gone at this point, so anything that goes wrong here has to say so.
     if ! tar zxf x-ui-linux-$(arch).tar.gz >/dev/null 2>&1; then
-        _fail_after_stop "ERROR: failed to unpack x-ui-linux-$(arch).tar.gz. The panel binary is missing — run the update again to restore it."
+        _fail_after_stop "ERROR: failed to unpack x-ui-linux-$(arch).tar.gz. The panel binary is missing — run the update again to restore it." "$xray_recovery"
     fi
     rm x-ui-linux-$(arch).tar.gz -f >/dev/null 2>&1
-    cd x-ui || _fail_after_stop "ERROR: the unpacked x-ui folder is missing. The panel binary is missing — run the update again to restore it."
+    cd x-ui || _fail_after_stop "ERROR: the unpacked x-ui folder is missing. The panel binary is missing — run the update again to restore it." "$xray_recovery"
     chmod +x x-ui >/dev/null 2>&1
     
     # Check the system's architecture and rename the file accordingly
-    if [[ $(arch) == "armv5" || $(arch) == "armv6" || $(arch) == "armv7" ]]; then
-        mv bin/xray-linux-$(arch) bin/xray-linux-arm >/dev/null 2>&1
-        chmod +x bin/xray-linux-arm >/dev/null 2>&1
-        mv bin/mtg-linux-$(arch) bin/mtg-linux-arm >/dev/null 2>&1
+    if [[ $xray_name == xray-linux-arm ]]; then
+        mv -fT -- "bin/xray-linux-$xray_arch" "bin/$xray_name" ||
+            _fail_after_stop "ERROR: failed to install bundled Xray core binary for $xray_arch." "$xray_recovery"
+        mv "bin/mtg-linux-$xray_arch" bin/mtg-linux-arm >/dev/null 2>&1
         chmod +x bin/mtg-linux-arm >/dev/null 2>&1
     fi
 
     chmod +x x-ui >/dev/null 2>&1
-    [ -f bin/xray-linux-$(arch) ] && chmod +x bin/xray-linux-$(arch) >/dev/null 2>&1
+    if [[ -L "bin/$xray_name" || ! -f "bin/$xray_name" || ! -s "bin/$xray_name" ]]; then
+        _fail "ERROR: The unpacked Xray core binary is missing, empty or not a regular file: bin/$xray_name. x-ui was not started.${xray_recovery:+ $xray_recovery}"
+    fi
+    chmod +x "bin/$xray_name" >/dev/null 2>&1
     # Ensure the mtg MTProto sidecar is present (covers updates from a tarball
     # that predates MTProto support). No-op if already shipped; non-fatal.
     install_mtg "bin"
-    if [[ -n "$xray_backup" && -n "$xray_backup_name" && -f "$xray_backup" ]]; then
-        cp -f "$xray_backup" "bin/${xray_backup_name}" >/dev/null 2>&1
-        if [[ $? -eq 0 ]]; then
-            chmod +x "bin/${xray_backup_name}" >/dev/null 2>&1
-            echo -e "${green}Restored existing Xray core binary: ${xray_backup_name}${plain}"
-        else
-            echo -e "${yellow}Failed to restore existing Xray core binary; using bundled version.${plain}"
+    if [[ -n "$xray_backup" ]]; then
+        # Stage on the destination filesystem, leaving the bundled core intact
+        # until the verified replacement is ready to rename over it.
+        if ! xray_staged=$(mktemp -- "bin/.xray-update.XXXXXXXX") ||
+            ! cp -p -- "$xray_backup" "$xray_staged" ||
+            [[ ! -s "$xray_staged" ]] ||
+            ! cmp -s -- "$xray_backup" "$xray_staged" ||
+            ! chmod +x -- "$xray_staged" ||
+            ! mv -fT -- "$xray_staged" "bin/$xray_name"; then
+            [[ -z "$xray_staged" ]] || rm -f -- "$xray_staged"
+            _fail_after_stop "ERROR: Failed to restore existing Xray core binary: $xray_name." "$xray_recovery"
         fi
-        rm -f "$xray_backup" >/dev/null 2>&1
+        echo -e "${green}Restored existing Xray core binary: ${xray_name}${plain}"
     fi
     
     echo -e "${green}Installing the x-ui.sh management script...${plain}"
@@ -1536,15 +1591,20 @@ update_x-ui() {
     chmod +x /usr/bin/x-ui >/dev/null 2>&1
     mkdir -p /var/log/x-ui >/dev/null 2>&1
     
-    echo -e "${green}Changing owner...${plain}"
-    chown -R root:root ${xui_folder} >/dev/null 2>&1
-    
-    if [ -f "${xui_folder}/bin/config.json" ]; then
-        echo -e "${green}Changing on config file permissions...${plain}"
-        chmod 640 ${xui_folder}/bin/config.json >/dev/null 2>&1
+    _prepare_release_start "$xray_recovery"
+    local cleanup_error=""
+    if [[ -n "$xray_backup" ]]; then
+        if ! rm -f -- "$xray_backup" 2>/dev/null; then
+            cleanup_error="ERROR: Failed to remove the Xray backup file. $xray_recovery"
+        elif ! rmdir -- "$xray_backup_dir" 2>/dev/null; then
+            cleanup_error="ERROR: Failed to remove the Xray backup directory: $xray_backup_dir"
+        fi
     fi
     
+    # The restored core is ready to run even if a one-shot backup remains.
+    [[ -z "$cleanup_error" ]] || echo -e "${red}${cleanup_error}${plain}"
     update_x-ui_install_service
+    [[ -z "$cleanup_error" ]] || exit 2
     config_after_update
     update_x-ui_print_footer
 }
