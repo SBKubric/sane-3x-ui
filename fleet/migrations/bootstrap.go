@@ -9,7 +9,7 @@ import (
 // RegisteredBootstrapSQL renders one PostgreSQL 17 transaction from RegisteredPlan.
 // It does not open a connection. Execute the whole script in a fresh session with
 // stop-on-error enabled, outside any existing transaction. Only reviewed,
-// transactional SQL for fleet_core and E07's 0200/0201/0202 is supported.
+// transactional SQL for fleet_core and E07's 0200 through 0203 is supported.
 func RegisteredBootstrapSQL() (string, error) {
 	plan, err := RegisteredPlan()
 	if err != nil {
@@ -24,12 +24,13 @@ func renderBootstrapSQL(plan []Migration) (string, error) {
 		return "", fmt.Errorf("fleet_core bootstrap requires migration 1")
 	}
 	versions := make([]string, 0, len(plan))
-	hasLedger, hasUsage := false, false
+	hasLedger, hasUsage, hasUnlimited := false, false, false
 	for _, m := range plan {
 		// Plan validates the owner/package/schema tuple. A reserved range alone
 		// does not opt an entire package into execution.
 		accounting := m.Schema == "fleet_accounting" && (m.Version == 200 ||
-			(m.Version == 201 && hasLedger) || (m.Version == 202 && hasLedger && hasUsage))
+			(m.Version == 201 && hasLedger) || (m.Version == 202 && hasLedger && hasUsage) ||
+			(m.Version == 203 && hasLedger && hasUsage && hasUnlimited))
 		if (m.Schema != "fleet_core" && !accounting) || validate(m) != nil {
 			return "", fmt.Errorf("migration %d is outside fleet_core and supported E07 bootstrap order", m.Version)
 		}
@@ -38,6 +39,8 @@ func renderBootstrapSQL(plan []Migration) (string, error) {
 			hasLedger = true
 		case 201:
 			hasUsage = true
+		case 202:
+			hasUnlimited = true
 		}
 		versions = append(versions, fmt.Sprint(m.Version))
 	}

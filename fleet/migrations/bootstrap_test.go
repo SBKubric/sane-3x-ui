@@ -18,9 +18,10 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		{200, "e07/0200_create_accounting.sql"},
 		{201, "e07/0201_usage.sql"},
 		{202, "e07/0202_unlimited_usage.sql"},
+		{203, "e07/0203_reconcile.sql"},
 	}
 	if len(plan) != len(want) {
-		t.Fatalf("got %d registrations; want %d including E07 0202", len(plan), len(want))
+		t.Fatalf("got %d registrations; want %d including E07 0203", len(plan), len(want))
 	}
 	for i, entry := range want {
 		data, err := os.ReadFile(entry.path)
@@ -89,7 +90,7 @@ func TestBootstrapUnlimitedRequiresAccountingAndUsage(t *testing.T) {
 	unlimited := base
 	unlimited.Version, unlimited.SQL = 202, "SELECT 202;"
 	other := unlimited
-	other.Version, other.SQL = 203, "SELECT 203;"
+	other.Version, other.SQL = 204, "SELECT 204;"
 	foreign := unlimited
 	foreign.Owner = "E02"
 
@@ -111,11 +112,47 @@ func TestBootstrapUnlimitedRequiresAccountingAndUsage(t *testing.T) {
 		{"missing 0201", []Migration{core, base, unlimited}},
 		{"missing 0200", []Migration{core, usage, unlimited}},
 		{"wrong owner", []Migration{core, base, usage, foreign}},
-		{"unregistered 0203", []Migration{core, base, usage, unlimited, other}},
+		{"unregistered 0204", []Migration{core, base, usage, unlimited, other}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if sql, err := renderBootstrapSQL(tc.plan); sql != "" || err == nil || !strings.Contains(err.Error(), "outside fleet_core") {
 				t.Fatalf("render = %q, %v; want no SQL and a bootstrap order or ownership error", sql, err)
+			}
+		})
+	}
+}
+
+func TestBootstrapReconcileOrder(t *testing.T) {
+	core := registeredBootstrapPlan(t)[0]
+	base := Migration{200, "E07", "fleet/internal/accounting", "fleet_accounting", "SELECT 200;"}
+	usage, unlimited, reconcile, other := base, base, base, base
+	usage.Version, usage.SQL = 201, "SELECT 201;"
+	unlimited.Version, unlimited.SQL = 202, "SELECT 202;"
+	reconcile.Version, reconcile.SQL = 203, "SELECT 203;"
+	other.Version, other.SQL = 204, "SELECT 204;"
+	foreign := reconcile
+	foreign.Owner = "E02"
+	t.Run("ordered", func(t *testing.T) {
+		sql, err := renderBootstrapSQL([]Migration{core, base, usage, unlimited, reconcile})
+		if err != nil || strings.Count(sql, reconcile.SQL) != 1 || strings.Index(sql, unlimited.SQL) < 0 ||
+			strings.Index(sql, reconcile.SQL) <= strings.Index(sql, unlimited.SQL) {
+			t.Fatalf("expected 0203 exactly once after 0202: %v", err)
+		}
+	})
+	for _, tc := range []struct {
+		name string
+		plan []Migration
+	}{
+		{"missing 0200", []Migration{core, usage, unlimited, reconcile}},
+		{"missing 0201", []Migration{core, base, unlimited, reconcile}},
+		{"missing 0202", []Migration{core, base, usage, reconcile}},
+		{"misordered", []Migration{core, base, usage, reconcile, unlimited}},
+		{"wrong owner", []Migration{core, base, usage, unlimited, foreign}},
+		{"unregistered 0204", []Migration{core, base, usage, unlimited, reconcile, other}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if sql, err := renderBootstrapSQL(tc.plan); sql != "" || err == nil || !strings.Contains(err.Error(), "outside fleet_core") {
+				t.Fatalf("unexpected bootstrap acceptance or error: %v", err)
 			}
 		})
 	}
