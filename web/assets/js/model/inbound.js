@@ -475,6 +475,93 @@ class HTTPUpgradeStreamSettings extends XrayCommonClass {
     }
 }
 
+const xhttpSessionSpellings = [['sessionPlacement', 'sessionIDPlacement'], ['sessionKey', 'sessionIDKey']];
+const xhttpSessionNames = xhttpSessionSpellings.flat();
+const xhttpLinkRanges = ['uplinkChunkSize', 'scMaxEachPostBytes', 'scMinPostsIntervalMs'];
+const xhttpLinkAliasImports = new WeakMap();
+const xhttpAmbiguousImports = new WeakSet();
+const xhttpNumberImports = new WeakMap();
+const xhttpProjectedNumbers = new WeakMap();
+
+// JSON.parse already checked the syntax. Track duplicates and integer tokens
+// that lost precision, only at the effective options and its exported xmux.
+function markXhttpAliasImport(raw, stream) {
+    const options = stream?.xhttpSettings;
+    if (stream?.network !== 'xhttp' || !options || typeof options !== 'object') return;
+    const active = options.extra === undefined ? 'xhttp' : 'extra';
+    const effective = active === 'xhttp' ? options : options.extra;
+    const tokens = raw.match(/"(?:\\[\s\S]|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\]:,]/g);
+    const scopes = [];
+    const seen = new Set();
+    const ranges = new Map(), xmux = new Map();
+    let next = 'stream';
+    for (let i = 0; i < tokens.length; ++i) {
+        const token = tokens[i];
+        if (token === '{' || token === '[') {
+            scopes.push(token === '{' ? next : undefined);
+            next = undefined;
+        } else if (token === '}' || token === ']') {
+            scopes.pop();
+        } else {
+            const scope = scopes[scopes.length - 1];
+            if (!scope || token[0] !== '"' || tokens[i + 1] !== ':') continue;
+            const name = JSON.parse(token);
+            const streamKey = scope === 'stream' && (name === 'network' || name === 'xhttpSettings');
+            const extraKey = scope === 'xhttp' && name === 'extra';
+            const xmuxKey = scope === active && name === 'xmux';
+            if (streamKey || extraKey || (scope === active && xhttpSessionNames.includes(name))) {
+                const member = `${scope}:${name}`;
+                if (seen.has(member)) {
+                    xhttpAmbiguousImports.add(options);
+                    return;
+                }
+                seen.add(member);
+            }
+            const value = tokens[i + 2];
+            if (xmuxKey) xmux.clear();
+            const numbers = scope === 'xmux' ? xmux : scope === active && xhttpLinkRanges.includes(name) ? ranges : null;
+            if (numbers) {
+                const parsed = Number(value);
+                // Only plain JSON integer tokens within the native int64 token length.
+                // No unchecked fragments are passed to the link serializer.
+                if (/^-?(?:0|[1-9]\d{0,18})$/.test(value) && Number.isFinite(parsed) && !Number.isSafeInteger(parsed)) {
+                    numbers.set(name, { token: value, parsed });
+                } else {
+                    numbers.delete(name);
+                }
+            }
+            if (value === '{') {
+                if (scope === 'stream' && name === 'xhttpSettings') next = 'xhttp';
+                if (extraKey) next = 'extra';
+                if (xmuxKey) next = 'xmux';
+            }
+        }
+    }
+    if (ranges.size || xmux.size) {
+        xhttpNumberImports.set(options, { effective, ranges, xmux, originalXmux: effective?.xmux });
+    }
+}
+
+// Only this link serialization may replace JSON string markers with checked
+// number tokens. Skip any marker strings already present in the ordinary JSON.
+function stringifyXhttpLink(value, extra, space) {
+    const numbers = xhttpProjectedNumbers.get(extra);
+    const ordinary = JSON.stringify(value, null, space);
+    if (!numbers) return ordinary;
+    const occupied = new Set(ordinary.match(/"\$xhttp-int:\d+"/g));
+    const markers = new Map();
+    let id = 0;
+    const marked = JSON.stringify(value, function (key, member) {
+        const token = (this === extra ? numbers.ranges : this === extra.xmux ? numbers.xmux : undefined)?.get(key);
+        if (token === undefined) return member;
+        let marker;
+        do { marker = '$xhttp-int:' + id++; } while (occupied.has('"' + marker + '"'));
+        markers.set('"' + marker + '"', token);
+        return marker;
+    }, space);
+    return marked.replace(/"(?:\\[\s\S]|[^"\\])*"/g, token => markers.get(token) ?? token);
+}
+
 class xHTTPStreamSettings extends XrayCommonClass {
     constructor(
         path = '/',
@@ -534,7 +621,7 @@ class xHTTPStreamSettings extends XrayCommonClass {
     }
 
     static fromJson(json = {}) {
-        return new xHTTPStreamSettings(
+        const settings = new xHTTPStreamSettings(
             json.path,
             json.host,
             XrayCommonClass.toHeaders(json.headers),
@@ -558,6 +645,30 @@ class xHTTPStreamSettings extends XrayCommonClass {
             json.uplinkDataKey,
             json.uplinkChunkSize,
         );
+        // These optional fields are read for links, not written by the inbound editor.
+        settings.scMinPostsIntervalMs = json.scMinPostsIntervalMs;
+        settings.xmux = json.xmux;
+        settings.noGRPCHeader = json.noGRPCHeader;
+        const ambiguous = xhttpAmbiguousImports.has(json);
+        const numbers = xhttpNumberImports.get(json);
+        if (ambiguous || numbers || json.sessionIDPlacement !== undefined || json.sessionIDKey !== undefined) {
+            xhttpLinkAliasImports.set(settings, {
+                ambiguous, numbers, sessionIDPlacement: json.sessionIDPlacement, sessionIDKey: json.sessionIDKey,
+            });
+        }
+        // Keep imported extra separate from the editable outer settings.
+        // Even {} or null supersedes them for links; only absence uses the model.
+        const extra = json.extra;
+        if (extra !== undefined) {
+            Object.defineProperty(settings, 'linkExtra', {
+                value: extra && typeof extra === 'object' && !Array.isArray(extra) ? extra : {},
+            });
+        }
+        return settings;
+    }
+
+    get linkOptions() {
+        return this.linkExtra ?? this;
     }
 
     toJson() {
@@ -1598,22 +1709,94 @@ class Inbound extends XrayCommonClass {
         return listen;
     }
 
-    // Copy the xPadding* settings into the query-string of a vless/trojan/ss
-    // link. Without this, the admin's custom xPaddingBytes range and (in
-    // obfs mode) the custom xPaddingKey / xPaddingHeader / placement /
-    // method never reach the client — the client keeps xray / sing-box's
-    // internal defaults and the server rejects every handshake with
-    // `invalid padding (...) length: 0`.
-    //
-    // Two encodings are emitted so each client family can pick at least
-    // one up:
-    //   - x_padding_bytes=<range>       flat, for sing-box-family clients
-    //   - extra=<url-encoded-json>       full blob, for xray-core clients
-    //
-    // Fields are only included when they actually have a value, so a
-    // default inbound yields the same URL it did before this helper.
-    static applyXhttpPaddingToParams(xhttp, params) {
-        if (!xhttp) return;
+    // Keep the group rule in sync with sub/xhttp_client_fields.go. Current
+    // names from the raw import stay separate from the editable form.
+    static appendXhttpSessionFields(settings, xhttp, extra) {
+        const imported = xhttpLinkAliasImports.get(settings);
+        const values = xhttpSessionSpellings.map(pair => pair.map(name => {
+            if (Object.prototype.hasOwnProperty.call(xhttp, name)) return xhttp[name];
+            return xhttp === settings ? imported?.[name] : undefined;
+        }));
+        let fill = !imported?.ambiguous;
+        values.forEach((pair, i) => {
+            const [old, current] = pair;
+            if (pair.some(value => value !== undefined && (typeof value !== 'string' ||
+                (i === 0 && !['', 'path', 'cookie', 'header', 'query'].includes(value)))) || (old && current && old !== current)) {
+                fill = false;
+            }
+            pair.forEach((value, j) => {
+                if (typeof value === 'string' && value !== '') extra[xhttpSessionSpellings[i][j]] = value;
+            });
+        });
+        if (!fill) return false;
+        let changed = false;
+        values.forEach(([old, current], i) => {
+            const [legacyName, currentName] = xhttpSessionSpellings[i];
+            if (!old && current) {
+                extra[legacyName] = current;
+                changed = true;
+            }
+            if (!current && old) {
+                extra[currentName] = old;
+                changed = true;
+            }
+        });
+        return changed;
+    }
+
+    // Keep this client-field allowlist in sync with sub/feed_export.go.
+    static xhttpClientExtra(settings, extra = {}) {
+        const xhttp = settings.linkOptions;
+        const copyStrings = keys => {
+            for (const key of keys) {
+                const value = xhttp[key];
+                if (typeof value === 'string' && value !== '') extra[key] = value;
+            }
+        };
+        copyStrings(['uplinkHTTPMethod', 'uplinkDataPlacement', 'uplinkDataKey']);
+        const changed = Inbound.appendXhttpSessionFields(settings, xhttp, extra);
+        copyStrings(['seqPlacement', 'seqKey']);
+        for (const key of xhttpLinkRanges) {
+            const value = xhttp[key];
+            if (typeof value !== 'string' && !Number.isFinite(value)) continue;
+            if (value === '' || value === '0' || value === 0) continue;
+            if (key === 'scMaxEachPostBytes' && (value === '1000000' || value === 1000000)) continue;
+            extra[key] = value;
+        }
+        if (xhttp.noGRPCHeader === true) extra.noGRPCHeader = true;
+        // A named empty string is a header value on links, not a blank form row.
+        let headers = xhttp.headers;
+        if (Array.isArray(headers)) {
+            headers = Object.fromEntries(headers
+                .filter(({ name, value }) => typeof name === 'string' && name !== '' && typeof value === 'string')
+                .map(({ name, value }) => [name, value]));
+        }
+        if (headers && typeof headers === 'object' && Object.keys(headers).length > 0) extra.headers = headers;
+        const xmux = xhttp.xmux;
+        if (xmux && typeof xmux === 'object' && !Array.isArray(xmux) && Object.keys(xmux).length > 0) {
+            extra.xmux = xmux;
+        }
+        const imported = changed && xhttpLinkAliasImports.get(settings)?.numbers;
+        if (imported && (xhttp === settings || xhttp === imported.effective)) {
+            const ranges = new Map(), exactXmux = new Map();
+            for (const [key, { token, parsed }] of imported.ranges) {
+                if (extra[key] === parsed) ranges.set(key, token);
+            }
+            if (extra.xmux && extra.xmux === imported.originalXmux) {
+                for (const [key, { token, parsed }] of imported.xmux) {
+                    if (extra.xmux[key] === parsed) exactXmux.set(key, token);
+                }
+            }
+            if (ranges.size || exactXmux.size) xhttpProjectedNumbers.set(extra, { ranges, xmux: exactXmux });
+        }
+        return extra;
+    }
+
+    // Keep x_padding_bytes in the URL query and include configured client
+    // fields (including padding) in JSON extra.
+    static applyXhttpPaddingToParams(settings, params) {
+        if (!settings) return;
+        const xhttp = settings.linkOptions;
         if (typeof xhttp.xPaddingBytes === 'string' && xhttp.xPaddingBytes.length > 0) {
             params.set("x_padding_bytes", xhttp.xPaddingBytes);
         }
@@ -1629,16 +1812,18 @@ class Inbound extends XrayCommonClass {
                 }
             });
         }
+        Inbound.xhttpClientExtra(settings, extra);
         if (Object.keys(extra).length > 0) {
-            params.set("extra", JSON.stringify(extra));
+            params.set("extra", stringifyXhttpLink(extra, extra));
         }
     }
 
     // VMess variant: VMess links are a base64-encoded JSON object, so we
-    // copy the padding fields directly into the JSON instead of building
-    // a query string.
-    static applyXhttpPaddingToObj(xhttp, obj) {
-        if (!xhttp || !obj) return;
+    // keep the legacy padding fields at the top level, and the other
+    // configured client fields in an extra object.
+    static applyXhttpPaddingToObj(settings, obj) {
+        if (!settings || !obj) return;
+        const xhttp = settings.linkOptions;
         if (typeof xhttp.xPaddingBytes === 'string' && xhttp.xPaddingBytes.length > 0) {
             obj.x_padding_bytes = xhttp.xPaddingBytes;
         }
@@ -1650,6 +1835,8 @@ class Inbound extends XrayCommonClass {
                 }
             });
         }
+        const extra = Inbound.xhttpClientExtra(settings);
+        if (Object.keys(extra).length > 0) obj.extra = extra;
     }
 
     static hasShareableFinalMaskValue(value) {
@@ -1794,6 +1981,11 @@ class Inbound extends XrayCommonClass {
         return "";
     }
 
+    getXhttpLinkHost(xhttp) {
+        if (xhttp.host?.length > 0) return xhttp.host;
+        return xhttp.linkExtra === undefined ? this.getHeader(xhttp, 'host') : '';
+    }
+
     get host() {
         if (this.isTcp) {
             return this.getHeader(this.stream.tcp.request, 'host');
@@ -1916,7 +2108,7 @@ class Inbound extends XrayCommonClass {
         } else if (network === 'xhttp') {
             const xhttp = this.stream.xhttp;
             obj.path = xhttp.path;
-            obj.host = xhttp.host?.length > 0 ? xhttp.host : this.getHeader(xhttp, 'host');
+            obj.host = this.getXhttpLinkHost(xhttp);
             obj.type = xhttp.mode;
             Inbound.applyXhttpPaddingToObj(xhttp, obj);
         }
@@ -1935,7 +2127,7 @@ class Inbound extends XrayCommonClass {
             }
         }
 
-        return 'vmess://' + Base64.encode(JSON.stringify(obj, null, 2));
+        return 'vmess://' + Base64.encode(network === 'xhttp' ? stringifyXhttpLink(obj, obj.extra, 2) : JSON.stringify(obj, null, 2));
     }
 
     genVLESSLink(address = '', port = this.linkPort, forceTls, remark = '', clientId, flow) {
@@ -1985,7 +2177,7 @@ class Inbound extends XrayCommonClass {
             case "xhttp":
                 const xhttp = this.stream.xhttp;
                 params.set("path", xhttp.path);
-                params.set("host", xhttp.host?.length > 0 ? xhttp.host : this.getHeader(xhttp, 'host'));
+                params.set("host", this.getXhttpLinkHost(xhttp));
                 params.set("mode", xhttp.mode);
                 Inbound.applyXhttpPaddingToParams(xhttp, params);
                 break;
@@ -2093,7 +2285,7 @@ class Inbound extends XrayCommonClass {
             case "xhttp":
                 const xhttp = this.stream.xhttp;
                 params.set("path", xhttp.path);
-                params.set("host", xhttp.host?.length > 0 ? xhttp.host : this.getHeader(xhttp, 'host'));
+                params.set("host", this.getXhttpLinkHost(xhttp));
                 params.set("mode", xhttp.mode);
                 Inbound.applyXhttpPaddingToParams(xhttp, params);
                 break;
@@ -2174,7 +2366,7 @@ class Inbound extends XrayCommonClass {
             case "xhttp":
                 const xhttp = this.stream.xhttp;
                 params.set("path", xhttp.path);
-                params.set("host", xhttp.host?.length > 0 ? xhttp.host : this.getHeader(xhttp, 'host'));
+                params.set("host", this.getXhttpLinkHost(xhttp));
                 params.set("mode", xhttp.mode);
                 Inbound.applyXhttpPaddingToParams(xhttp, params);
                 break;

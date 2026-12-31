@@ -614,6 +614,7 @@ func findClientIndex(clients []model.Client, email string) int {
 func unmarshalStreamSettings(streamSettings string) map[string]any {
 	var stream map[string]any
 	json.Unmarshal([]byte(streamSettings), &stream)
+	applyXHTTPClientLinkProjection(streamSettings, stream)
 	return stream
 }
 
@@ -668,17 +669,14 @@ func applyShareNetworkParams(stream map[string]any, streamNetwork string, params
 		applyPathAndHostParams(httpupgrade, params)
 	case "xhttp":
 		xhttp, _ := stream["xhttpSettings"].(map[string]any)
-		applyPathAndHostParams(xhttp, params)
-		params["mode"], _ = xhttp["mode"].(string)
-		applyXhttpPaddingParams(xhttp, params)
+		path, host, mode, options := xhttpLinkSettings(xhttp)
+		params["path"], params["host"], params["mode"] = path, host, mode
+		applyXhttpPaddingParams(options, params)
 	}
 }
 
 func applyXhttpPaddingObj(xhttp map[string]any, obj map[string]any) {
-	// VMess base64 JSON supports arbitrary keys; copy the padding
-	// settings through so clients can match the server's xhttp
-	// xPaddingBytes range and, when the admin opted into obfs
-	// mode, the custom key / header / placement / method.
+	// Keep VMess padding fields at their legacy top-level keys.
 	if xpb, ok := xhttp["xPaddingBytes"].(string); ok && len(xpb) > 0 {
 		obj["x_padding_bytes"] = xpb
 	}
@@ -689,6 +687,9 @@ func applyXhttpPaddingObj(xhttp map[string]any, obj map[string]any) {
 				obj[field] = v
 			}
 		}
+	}
+	if extra := xhttpClientExtra(xhttp); len(extra) > 0 {
+		obj["extra"] = extra
 	}
 }
 
@@ -724,9 +725,9 @@ func applyVmessNetworkParams(stream map[string]any, network string, obj map[stri
 		applyPathAndHostObj(httpupgrade, obj)
 	case "xhttp":
 		xhttp, _ := stream["xhttpSettings"].(map[string]any)
-		applyPathAndHostObj(xhttp, obj)
-		obj["mode"], _ = xhttp["mode"].(string)
-		applyXhttpPaddingObj(xhttp, obj)
+		path, host, mode, options := xhttpLinkSettings(xhttp)
+		obj["path"], obj["host"], obj["mode"] = path, host, mode
+		applyXhttpPaddingObj(options, obj)
 	}
 }
 
@@ -1028,27 +1029,8 @@ func searchKey(data any, key string) (any, bool) {
 	return nil, false
 }
 
-// applyXhttpPaddingParams copies the xPadding* fields from an xhttpSettings
-// map into the URL query params of a vless:// / trojan:// / ss:// link.
-//
-// Before this helper existed, only path / host / mode were propagated,
-// so a server configured with a non-default xPaddingBytes (e.g. 80-600)
-// or with xPaddingObfsMode=true + custom xPaddingKey / xPaddingHeader
-// would silently diverge from the client: the client kept defaults,
-// hit the server, and was rejected by its padding validation
-// ("invalid padding" in the inbound log) — the client-visible symptom
-// was "xhttp doesn't connect" on OpenWRT / sing-box.
-//
-// Two encodings are written so every popular client can read at least one:
-//
-//   - x_padding_bytes=<range>  — flat param, understood by sing-box and its
-//     derivatives (Podkop, OpenWRT sing-box, Karing, NekoBox, …).
-//   - extra=<url-encoded-json> — full xhttp settings blob, which is how
-//     xray-core clients (v2rayNG, Happ, Furious, Exclave, …) pick up the
-//     obfs-mode key / header / placement / method.
-//
-// Anything that doesn't map to a non-empty value is skipped, so simple
-// inbounds (no custom padding) produce exactly the same URL as before.
+// applyXhttpPaddingParams keeps the legacy x_padding_bytes parameter and
+// includes configured XHTTP client fields (including padding) in JSON extra.
 func applyXhttpPaddingParams(xhttp map[string]any, params map[string]string) {
 	if xhttp == nil {
 		return
@@ -1058,7 +1040,7 @@ func applyXhttpPaddingParams(xhttp map[string]any, params map[string]string) {
 		params["x_padding_bytes"] = xpb
 	}
 
-	extra := map[string]any{}
+	extra := xhttpClientExtra(xhttp)
 	if xpb, ok := xhttp["xPaddingBytes"].(string); ok && len(xpb) > 0 {
 		extra["xPaddingBytes"] = xpb
 	}

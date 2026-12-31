@@ -205,6 +205,10 @@ func (s *SubJsonService) getConfig(inbound *model.Inbound, client model.Client, 
 
 	externalProxies, ok := stream["externalProxy"].([]any)
 	if !ok || len(externalProxies) == 0 {
+		// Only the generated destination follows the proxy-front override.
+		if s.SubService.overrideOn {
+			host = s.SubService.configHost()
+		}
 		externalProxies = []any{
 			map[string]any{
 				"forceTls": "same",
@@ -221,10 +225,6 @@ func (s *SubJsonService) getConfig(inbound *model.Inbound, client model.Client, 
 		extPrxy := ep.(map[string]any)
 		inbound.Listen = extPrxy["dest"].(string)
 		inbound.Port = int(extPrxy["port"].(float64))
-		// Proxy-front override: force the connection address to the proxy host.
-		if s.SubService.overrideOn {
-			inbound.Listen = s.SubService.configHost()
-		}
 		newStream := stream
 		switch extPrxy["forceTls"].(string) {
 		case "tls":
@@ -292,6 +292,10 @@ func (s *SubJsonService) streamData(stream string) map[string]any {
 		streamSettings["wsSettings"] = s.removeAcceptProxy(streamSettings["wsSettings"])
 	case "httpupgrade":
 		streamSettings["httpupgradeSettings"] = s.removeAcceptProxy(streamSettings["httpupgradeSettings"])
+	case "xhttp":
+		if options, _ := projectXHTTPClientSettings(stream, true); options != nil {
+			streamSettings["xhttpSettings"] = options
+		}
 	}
 	return streamSettings
 }

@@ -145,6 +145,7 @@ class DBInbound {
         let streamSettings = {};
         if (!ObjectUtil.isEmpty(this.streamSettings)) {
             streamSettings = JSON.parse(this.streamSettings);
+            markXhttpAliasImport(this.streamSettings, streamSettings);
         }
 
         let sniffing = {};

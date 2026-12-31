@@ -86,12 +86,7 @@ func NewSUBController(
 // initRouter registers HTTP routes for subscription links and JSON endpoints
 // on the provided router group.
 func (a *SUBController) initRouter(g *gin.RouterGroup) {
-	gLink := g.Group(a.subPath)
-	gLink.GET(":subid", a.subs)
-	if a.jsonEnabled {
-		gJson := g.Group(a.subJsonPath)
-		gJson.GET(":subid", a.subJsons)
-	}
+	a.initClientJSONRoutes(g)
 	if a.clashEnabled {
 		gClash := g.Group(a.subClashPath)
 		gClash.GET(":subid", a.subClashs)
