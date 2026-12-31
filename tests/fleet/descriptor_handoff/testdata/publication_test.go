@@ -19,12 +19,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/delivery"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/handoff"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/pgpublish"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/pgread"
 	"github.com/SBKubric/sane-3x-ui/fleet/migrations"
 	_ "github.com/lib/pq"
@@ -183,12 +185,239 @@ func (l *pgLab) stage(m *managedJourney, states [2]string, texts map[string]stri
 	return handoff.PublicationKey{Scope: m.x.owner.scope, Revision: rev, ObjectID: obj}, l.seq
 }
 
+// record writes one row through the production writer, then proves an exact
+// replay succeeds without adding a row.
+func (l *pgLab) record(t *testing.T, pk handoff.PublicationKey, ref string) {
+	t.Helper()
+	pgMust(t, pgpublish.Record(l.ctx, l.db, pk, ref), "record")
+	l.rows++
+	l.secrets = append(l.secrets, ref, pk.ObjectID)
+	before := l.count(t)
+	pgMust(t, pgpublish.Record(l.ctx, l.db, pk, ref), "replay")
+	if l.count(t) != before {
+		t.Fatal("an exact replay changed the row count")
+	}
+}
+
 // index records the matching row with the pinned ref and pins the same ref in
 // the protected store.
 func (l *pgLab) index(t *testing.T, pk handoff.PublicationKey, n int) {
 	t.Helper()
-	l.insert(t, pk.Scope, pk.Revision, pk.ObjectID, pinnedRef(n))
+	l.record(t, pk, pinnedRef(n))
 	l.pins[pk] = pinnedRef(n)
+}
+
+// stored returns the seven stored fields of one primary-key row, or nil.
+func (l *pgLab) stored(t *testing.T, pk handoff.PublicationKey) []string {
+	t.Helper()
+	s := pk.Scope
+	var r [7]string
+	err := l.db.QueryRowContext(l.ctx, `SELECT account_id::text, subscription_id::text, bearer_revision, representation, revision, object_id, protected_ref::text
+FROM fleet_feed.published_projection
+WHERE account_id = $1 AND subscription_id = $2 AND bearer_revision = $3 AND representation = $4 AND revision = $5`,
+		s.AccountID, s.SubscriptionID, s.BearerRevision, s.Representation, pk.Revision).
+		Scan(&r[0], &r[1], &r[2], &r[3], &r[4], &r[5], &r[6])
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	pgMust(t, err, "stored row")
+	return r[:]
+}
+
+// recordConflicts: a conflicting write is refused with the one fixed error and
+// leaves the stored row and the row count untouched.
+func (l *pgLab) recordConflicts(t *testing.T) {
+	t.Helper()
+	scope := delivery.ReadKey{AccountID: "cf000000-0000-4000-8000-0000000000a1", SubscriptionID: pgPubSubscription, BearerRevision: pgPubBearer, Representation: representation}
+	otherScope := scope
+	otherScope.SubscriptionID = "ce000000-0000-4000-8000-0000000000a2"
+	key := handoff.PublicationKey{Scope: scope, Revision: "18446744073709551617", ObjectID: "fixture-pg-record-001"}
+	ref := pinnedRef(1001)
+	l.record(t, key, ref)
+	want := slices.Clone(l.stored(t, key))
+	if len(want) != 7 || want[4] != key.Revision || want[5] != key.ObjectID || want[6] != ref {
+		t.Fatal("the recorded row is not the one written")
+	}
+	next := key
+	next.Revision = "18446744073709551618"
+	foreign := handoff.PublicationKey{Scope: otherScope, Revision: key.Revision, ObjectID: key.ObjectID}
+	for _, tc := range []struct {
+		name string
+		key  handoff.PublicationKey
+		ref  string
+	}{
+		{"same_key_differing_ref", key, pinnedRef(1003)},
+		{"same_key_differing_object", handoff.PublicationKey{Scope: scope, Revision: key.Revision, ObjectID: "fixture-pg-record-other"}, ref},
+		{"same_key_differing_object_and_ref", handoff.PublicationKey{Scope: scope, Revision: key.Revision, ObjectID: "fixture-pg-record-other"}, pinnedRef(1003)},
+		{"object_reused_at_another_revision", handoff.PublicationKey{Scope: scope, Revision: next.Revision, ObjectID: key.ObjectID}, pinnedRef(1004)},
+		{"object_reused_in_another_scope", foreign, pinnedRef(1005)},
+		{"ref_reused_at_another_revision", handoff.PublicationKey{Scope: scope, Revision: next.Revision, ObjectID: "fixture-pg-record-fresh"}, ref},
+		{"ref_reused_in_another_scope", handoff.PublicationKey{Scope: otherScope, Revision: key.Revision, ObjectID: "fixture-pg-record-fresh"}, ref},
+	} {
+		before := l.count(t)
+		if err := pgpublish.Record(l.ctx, l.db, tc.key, tc.ref); err != feed.ErrUntrustedSnapshot {
+			t.Fatal("a conflicting write was not refused with the fixed error: " + tc.name)
+		}
+		if l.count(t) != before || !slices.Equal(l.stored(t, key), want) {
+			t.Fatal("a refused write changed the index: " + tc.name)
+		}
+		// The primary key is Scope + Revision: ObjectID is not part of it.
+		if (tc.key.Scope != key.Scope || tc.key.Revision != key.Revision) && l.stored(t, tc.key) != nil {
+			t.Fatal("a refused write left a row: " + tc.name)
+		}
+	}
+	pgMust(t, pgpublish.Record(l.ctx, l.db, key, ref), "exact replay")
+	if !slices.Equal(l.stored(t, key), want) {
+		t.Fatal("an exact replay changed the stored row")
+	}
+}
+
+type pgCall struct {
+	key handoff.PublicationKey
+	ref string
+}
+
+// contend runs two Record calls at once. Both are held at their INSERT by a
+// table lock (observed in pg_locks) and then released together. The returned
+// errors are indexed like calls.
+func (l *pgLab) contend(t *testing.T, calls [2]pgCall) [2]error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(l.ctx, 30*time.Second)
+	// Deferred in this order so that, on every exit, the lock is released, the
+	// writers are cancelled and joined, and the pool size is restored.
+	defer l.db.SetMaxOpenConns(2)
+	l.db.SetMaxOpenConns(4) // lock holder + two writers + observer
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+
+	for _, c := range calls {
+		l.secrets = append(l.secrets, c.ref, c.key.ObjectID)
+	}
+
+	lock, err := l.db.BeginTx(ctx, nil)
+	pgMust(t, err, "lock transaction")
+	defer func() { _ = lock.Rollback() }()
+	_, err = lock.ExecContext(ctx, `LOCK TABLE fleet_feed.published_projection IN SHARE MODE`)
+	pgMust(t, err, "table lock")
+
+	type result struct {
+		i   int
+		err error
+	}
+	results := make(chan result, 2)
+	for i, c := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results <- result{i, pgpublish.Record(ctx, l.db, c.key, c.ref)}
+		}()
+	}
+
+	const blocked = `SELECT count(*) FROM pg_locks WHERE locktype = 'relation'
+ AND relation = 'fleet_feed.published_projection'::regclass AND mode = 'RowExclusiveLock' AND NOT granted`
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var n int
+		pgMust(t, l.db.QueryRowContext(ctx, blocked).Scan(&n), "observe blocked writers")
+		if n > 2 {
+			t.Fatal("more blocked writers than started")
+		}
+		if n == 2 {
+			break
+		}
+		select {
+		case <-results:
+			t.Fatal("a writer finished while the table was locked")
+		case <-ctx.Done():
+			t.Fatal("the writers never blocked on their INSERT")
+		case <-tick.C:
+		}
+	}
+	select {
+	case <-results:
+		t.Fatal("a writer finished while the table was locked")
+	default:
+	}
+	for _, c := range calls {
+		if l.stored(t, c.key) != nil {
+			t.Fatal("a row appeared while the table was locked")
+		}
+	}
+
+	pgMust(t, lock.Rollback(), "unlock")
+	var errs [2]error
+	for range 2 {
+		select {
+		case r := <-results:
+			errs[r.i] = r.err
+		case <-ctx.Done():
+			t.Fatal("the contending writers did not finish")
+		}
+	}
+	return errs
+}
+
+// wantRow requires the stored row of c's primary key to be exactly c's values.
+func (l *pgLab) wantRow(t *testing.T, c pgCall) {
+	t.Helper()
+	row := l.stored(t, c.key)
+	s := c.key.Scope
+	want := []string{s.AccountID, s.SubscriptionID, s.BearerRevision, s.Representation, c.key.Revision, c.key.ObjectID, c.ref}
+	if !slices.Equal(row, want) {
+		t.Fatal("the stored row is not the one written")
+	}
+}
+
+// recordContention: identical writers of one fresh key both succeed with one
+// row; conflicting writers of one fresh primary key (different object and ref)
+// yield exactly one success, one refusal, and the winner's own row.
+func (l *pgLab) recordContention(t *testing.T) {
+	t.Helper()
+	scope := delivery.ReadKey{AccountID: "cf000000-0000-4000-8000-0000000000b1", SubscriptionID: pgPubSubscription, BearerRevision: pgPubBearer, Representation: representation}
+	same := pgCall{handoff.PublicationKey{Scope: scope, Revision: "18446744073709551619", ObjectID: "fixture-pg-record-race"}, pinnedRef(1002)}
+	before := l.count(t)
+	for _, err := range l.contend(t, [2]pgCall{same, same}) {
+		pgMust(t, err, "contending record")
+	}
+	l.rows++
+	if l.count(t) != before+1 {
+		t.Fatal("identical contention did not add exactly one row")
+	}
+	l.wantRow(t, same)
+	pgMust(t, pgpublish.Record(l.ctx, l.db, same.key, same.ref), "replay after contention")
+
+	scope.AccountID = "cf000000-0000-4000-8000-0000000000b2"
+	const revision = "18446744073709551620"
+	calls := [2]pgCall{
+		{handoff.PublicationKey{Scope: scope, Revision: revision, ObjectID: "fixture-pg-record-race-x"}, pinnedRef(1006)},
+		{handoff.PublicationKey{Scope: scope, Revision: revision, ObjectID: "fixture-pg-record-race-y"}, pinnedRef(1007)},
+	}
+	before = l.count(t)
+	errs := l.contend(t, calls)
+	win := -1
+	for i, err := range errs {
+		switch {
+		case err == nil && win < 0:
+			win = i
+		case err == feed.ErrUntrustedSnapshot && i != win:
+		default:
+			t.Fatal("conflicting contention must yield one success and one refusal")
+		}
+	}
+	if win < 0 || errs[1-win] != feed.ErrUntrustedSnapshot {
+		t.Fatal("conflicting contention must yield one success and one refusal")
+	}
+	l.rows++
+	l.wantRow(t, calls[win])
+	if err := pgpublish.Record(l.ctx, l.db, calls[1-win].key, calls[1-win].ref); err != feed.ErrUntrustedSnapshot {
+		t.Fatal("the losing writer's replay was not refused")
+	}
+	l.wantRow(t, calls[win])
+	if l.count(t) != before+1 {
+		t.Fatal("conflicting contention did not add exactly one row")
+	}
 }
 
 func (l *pgLab) journey(t *testing.T) (*managedJourney, [2]http.Handler) {
@@ -200,7 +429,7 @@ func (l *pgLab) journey(t *testing.T) (*managedJourney, [2]http.Handler) {
 		t.Fatal("unexpected fixture identifiers")
 	}
 	if !l.baseDone {
-		l.insert(t, x.owner.scope, x.pub.Revision, x.pub.ObjectID, pinnedRef(0))
+		l.record(t, x.pub, pinnedRef(0))
 		l.pins[x.pub] = pinnedRef(0)
 		l.baseDone = true
 	}
@@ -485,6 +714,11 @@ func TestPublicationPostgresJourney(t *testing.T) {
 				logs()
 			})
 		}
+	})
+
+	t.Run("record_conflicts_and_contention", func(t *testing.T) {
+		l.recordConflicts(t)
+		l.recordContention(t)
 	})
 
 	// Rows were only ever inserted by this test; nothing was changed or removed.

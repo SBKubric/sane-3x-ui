@@ -3,7 +3,7 @@
 `postgres.sh` runs `TestPublicationPostgresJourney`
 (`testdata/publication_test.go`, tags `fleet_descriptor_handoff` and
 `fleet_publication_pg`) against a single-use, socket-only PostgreSQL 17.5
-container. It proves the real chain `pgread.New` → `handoff.NewManaged` over
+container. It proves the real chain `pgpublish.Record` → `pgread.New` → `handoff.NewManaged` over
 `httptest` with synthetic data. It is not proof of real authorities or of
 live client acceptance. `run.sh` is unchanged.
 
@@ -22,7 +22,7 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
 ## What it does
 
 1. Stages non-test sources of `internal/accounting`, `feed` (+`delivery`,
-   `vlesslist`, `handoff`, `pgread`), `control/profileack`, `managed/profile`
+   `vlesslist`, `handoff`, `pgpublish`, `pgread`), `control/profileack`, `managed/profile`
    and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
    `fleet` module with the original `go.mod`/`go.sum`.
 2. Copies the six existing `*_test.go` and `testdata/publication_test.go` into
@@ -45,6 +45,15 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
 8. On every exit removes only the container whose id matches the saved cidfile
    and label, verifies none remain, and prints `PG teardown confirmed`
    (or fails with `unconfirmed`).
+
+The acknowledged fixture publications go through the actual index writer;
+raw SQL is reserved for deliberately inconsistent fixture rows. The test
+replays writes, rejects conflicting keys and reused references, and holds
+two concurrent inserts behind a PostgreSQL table lock. Both inserts must
+be visible as waiting in `pg_locks` before release. Identical writes must
+converge on one row, and conflicting writes must preserve only the winner.
+This fixture runs as the disposable database owner, not a deployed service
+role. The authority and protected object providers remain synthetic.
 
 The runner prints no data, URLs or credentials; the test log is kept only in
 the scratch directory, which is deleted on exit.
