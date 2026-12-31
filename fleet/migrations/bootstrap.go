@@ -9,7 +9,7 @@ import (
 // RegisteredBootstrapSQL renders one PostgreSQL 17 transaction from RegisteredPlan.
 // It does not open a connection. Execute the whole script in a fresh session with
 // stop-on-error enabled, outside any existing transaction. Only reviewed,
-// transactional SQL for fleet_core and E07's 0200 through 0203 is supported.
+// transactional SQL for fleet_core, E07's 0200 through 0203 and E08's 0300 is supported.
 func RegisteredBootstrapSQL() (string, error) {
 	plan, err := RegisteredPlan()
 	if err != nil {
@@ -31,8 +31,10 @@ func renderBootstrapSQL(plan []Migration) (string, error) {
 		accounting := m.Schema == "fleet_accounting" && (m.Version == 200 ||
 			(m.Version == 201 && hasLedger) || (m.Version == 202 && hasLedger && hasUsage) ||
 			(m.Version == 203 && hasLedger && hasUsage && hasUnlimited))
-		if (m.Schema != "fleet_core" && !accounting) || validate(m) != nil {
-			return "", fmt.Errorf("migration %d is outside fleet_core and supported E07 bootstrap order", m.Version)
+		// Only the exact E08 publication index is opted in; the rest of 300-399 is not.
+		publication := m.Schema == "fleet_feed" && m.Version == 300
+		if (m.Schema != "fleet_core" && !accounting && !publication) || validate(m) != nil {
+			return "", fmt.Errorf("migration %d is outside fleet_core and supported E07/E08 bootstrap order", m.Version)
 		}
 		switch m.Version {
 		case 200:

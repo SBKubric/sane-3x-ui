@@ -19,9 +19,10 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		{201, "e07/0201_usage.sql"},
 		{202, "e07/0202_unlimited_usage.sql"},
 		{203, "e07/0203_reconcile.sql"},
+		{300, "e08/0300_published_projection.sql"},
 	}
 	if len(plan) != len(want) {
-		t.Fatalf("got %d registrations; want %d including E07 0203", len(plan), len(want))
+		t.Fatalf("got %d registrations; want %d including E08 0300", len(plan), len(want))
 	}
 	for i, entry := range want {
 		data, err := os.ReadFile(entry.path)
@@ -31,6 +32,9 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		expected := Migration{entry.version, "E02", "fleet/internal/control", "fleet_core", string(data)}
 		if entry.version >= 200 {
 			expected = Migration{entry.version, "E07", "fleet/internal/accounting", "fleet_accounting", string(data)}
+		}
+		if entry.version == 300 {
+			expected = Migration{entry.version, "E08", "fleet/internal/feed", "fleet_feed", string(data)}
 		}
 		if plan[i] != expected {
 			t.Fatalf("expected exact registration for %s at offset %d", entry.path, i)
@@ -153,6 +157,36 @@ func TestBootstrapReconcileOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if sql, err := renderBootstrapSQL(tc.plan); sql != "" || err == nil || !strings.Contains(err.Error(), "outside fleet_core") {
 				t.Fatalf("unexpected bootstrap acceptance or error: %v", err)
+			}
+		})
+	}
+}
+
+func TestBootstrapPublicationOptIn(t *testing.T) {
+	core := registeredBootstrapPlan(t)[0]
+	feed := Migration{300, "E08", "fleet/internal/feed", "fleet_feed", "SELECT 300;"}
+	t.Run("exact 0300", func(t *testing.T) {
+		sql, err := renderBootstrapSQL([]Migration{core, feed})
+		if err != nil || strings.Count(sql, feed.SQL) != 1 {
+			t.Fatalf("expected E08 0300 exactly once: %v", err)
+		}
+	})
+	next, foreign, wrongPackage := feed, feed, feed
+	next.Version, next.SQL = 301, "SELECT 301;"
+	foreign.Owner = "E02"
+	wrongPackage.Package = "fleet/internal/control"
+	for _, tc := range []struct {
+		name string
+		plan []Migration
+	}{
+		{"unregistered 0301", []Migration{core, feed, next}},
+		{"only 0301", []Migration{core, next}},
+		{"wrong owner", []Migration{core, foreign}},
+		{"wrong package", []Migration{core, wrongPackage}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if sql, err := renderBootstrapSQL(tc.plan); sql != "" || err == nil || !strings.Contains(err.Error(), "outside fleet_core") {
+				t.Fatalf("render = %q, %v; want no SQL and a bootstrap error", sql, err)
 			}
 		})
 	}

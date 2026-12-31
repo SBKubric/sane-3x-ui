@@ -23,6 +23,9 @@ var unlimitedUsageSQL string
 //go:embed e07/0203_reconcile.sql
 var reconcileGrantSQL string
 
+//go:embed e08/0300_published_projection.sql
+var publishedProjectionSQL string
+
 // RegisteredPlan is the single E02 registration point for compiled migrations.
 func RegisteredPlan() ([]Migration, error) {
 	return Plan(Migration{
@@ -67,5 +70,11 @@ func RegisteredPlan() ([]Migration, error) {
 		Package: "fleet/internal/accounting",
 		Schema:  "fleet_accounting",
 		SQL:     reconcileGrantSQL,
+	}, Migration{
+		Version: 300,
+		Owner:   "E08",
+		Package: "fleet/internal/feed",
+		Schema:  "fleet_feed",
+		SQL:     publishedProjectionSQL,
 	})
 }
