@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+import evidence
+
 
 FILES = ("sender.json", "receiver.json", "physical.json", "limiter.json", "byte.json",
          "byte_observed.json", "review.txt")
@@ -191,6 +193,68 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(report["verdict"], "NON_RUNTIME_FIXTURE")
         self.assertEqual(report["limiter"]["saturated/up"]["goodput_B"], {"a": 50, "b": 50})
         self.assertEqual(report["byte"]["exhaustion"]["emitted_B"], 200)
+
+    def test_explain_only_adds_window_comparisons(self):
+        self.prepare_finite("hard")
+        plain = evidence.validate(self.bundle, allow_fixture=True)
+        cli = self.cli("--fixture")
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertEqual(json.loads(cli.stdout), plain)
+        self.assertEqual(plain["verdict"], "NON_RUNTIME_FIXTURE")
+        detailed = evidence.validate(self.bundle, allow_fixture=True, explain=True)
+        detailed = json.loads(json.dumps(detailed))
+        for control in self.records["limiter.json"]["windows"]:
+            phase, direction = control["phase"], control["direction"]
+            label = f"{phase}/{direction}"
+            with self.subTest(window=label):
+                self.assertNotIn("comparison", plain["limiter"][label])
+                comparison = detailed["limiter"][label].pop("comparison")
+                self.assertEqual(comparison["applied_Bps"], control["applied_Bps"])
+                budget = 100 if direction == "up" else 200
+                if phase == "burst":
+                    budget //= 2
+                self.assertEqual(comparison["budget_B"], {"numerator": budget, "denominator": 1})
+                fields = {"budget_B", "applied_Bps"}
+                if phase in {"single", "saturated", "redistribution", "uncongested", "recovery"}:
+                    fields.add("canonical_B")
+                if phase == "saturated":
+                    fields.add("per_flow_B")
+                self.assertEqual(set(comparison), fields)
+                for field in fields - {"budget_B", "applied_Bps"}:
+                    self.assertEqual(set(comparison[field]), set(plain["limiter"][label]["offered_B"]))
+        self.assertEqual(detailed, plain)
+
+    def test_explain_exact_targets_by_subscription(self):
+        self.prepare_finite("hard")
+        # Keep 100 B/s net, but extend the final up window by 5 ms.
+        self.records["limiter.json"]["limits"]["up"].update(budget_Bps=101, technical_Bps=1)
+        for name in FILES[:4]:
+            self.window(name, "recovery")["end_ns"] += 5_000_000
+        self.save_bundle()
+        windows = evidence.validate(self.bundle, allow_fixture=True, explain=True)["limiter"]
+        saturated = windows["saturated/up"]["comparison"]
+        self.assertEqual(saturated["canonical_B"], {"a": {"numerator": 50, "denominator": 1},
+                                                    "b": {"numerator": 50, "denominator": 1}})
+        self.assertEqual(saturated["per_flow_B"], {"a": {"numerator": 200, "denominator": 3},
+                                                   "b": {"numerator": 100, "denominator": 3}})
+        self.assertEqual(windows["redistribution/up"]["comparison"]["canonical_B"],
+                         {"a": {"numerator": 80, "denominator": 1}, "b": {"numerator": 20, "denominator": 1}})
+        recovery = windows["recovery/up"]["comparison"]
+        self.assertEqual(recovery["budget_B"], {"numerator": 201, "denominator": 2})
+        self.assertEqual(recovery["applied_Bps"], {"a": 50, "b": 50})
+        self.assertEqual(recovery["canonical_B"], {"a": {"numerator": 201, "denominator": 4},
+                                                   "b": {"numerator": 201, "denominator": 4}})
+
+    def test_explain_preserves_rejections(self):
+        self.prepare_finite("hard")
+        with self.assertRaisesRegex(evidence.EvidenceError, "test_fixture is not runtime evidence"):
+            evidence.validate(self.bundle, explain=True)
+        self.records["limiter.json"]["fairness_tolerance_ppm"] = 350_000
+        self.save_bundle()
+        for explain in (False, True):
+            with self.subTest(explain=explain), self.assertRaisesRegex(
+                    evidence.EvidenceError, "saturated/up: max-min evidence inconclusive: cannot distinguish"):
+                evidence.validate(self.bundle, allow_fixture=True, explain=explain)
 
     def test_receiver_window_must_align_with_sender(self):
         self.make_bundle()

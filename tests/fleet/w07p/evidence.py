@@ -193,7 +193,11 @@ def check_policy(control, label, phase, users, budget_Bps):
     return caps
 
 
-def check_limiter(manifest, records):
+def _ratio(value):
+    return {"numerator": value.numerator, "denominator": value.denominator}
+
+
+def check_limiter(manifest, records, *, explain=False):
     role_windows = [windows(records[name], name) for name in FILES[:4]]
     protocols = set(manifest["artifacts"]) - {"panel"}
     configuration = records["limiter.json"]
@@ -279,6 +283,7 @@ def check_limiter(manifest, records):
             require(sum(demand.values()) < budget and not contended, f"{label}: not uncongested")
         if phase == "burst":
             require(duration_ns < rolling and sum(demand.values()) > budget and total > 0, f"{label}: missing short burst")
+        user_targets = per_flow_by_user = None
         if phase in FAIRNESS:
             user_targets = max_min(demand, budget)
             for sub, target in user_targets.items():
@@ -308,6 +313,13 @@ def check_limiter(manifest, records):
                          "queue_p95_p99_ns": percentiles(control, "queue", bool(demand), label),
                          "cpu_ns": integer(control, "cpu_ns"), "rss_bytes": integer(control, "rss_bytes", 1),
                          "disconnects": integer(control, "disconnects"), "stabilization_ns": stabilization}
+        if explain:
+            comparison = {"budget_B": _ratio(budget), "applied_Bps": dict(caps)}
+            if user_targets is not None:
+                comparison["canonical_B"] = {sub: _ratio(target) for sub, target in user_targets.items()}
+            if per_flow_by_user is not None:
+                comparison["per_flow_B"] = {sub: _ratio(target) for sub, target in per_flow_by_user.items()}
+            result[label]["comparison"] = comparison
     for direction in DIRECTIONS:
         require(separates_policies[direction], f"saturated/{direction}: max-min evidence inconclusive: "
                 "cannot distinguish equal-per-flow from canonical-user fairness at declared tolerance and measurement error")
@@ -438,14 +450,14 @@ def check_bytes(manifest, state, observation, observation_ns, review_bounds):
     return result
 
 
-def validate(bundle, allow_fixture=False):
+def validate(bundle, allow_fixture=False, *, explain=False):
     manifest, records, review_bounds = load_bundle(bundle, allow_fixture)
     return {"verdict": "NON_RUNTIME_FIXTURE" if manifest["kind"] == "test_fixture" else "REVIEW_REQUIRED",
             "run": manifest["run"], "chain": manifest["chain"], "l0_run_ref": manifest["l0_run_ref"],
             "artifacts": manifest["artifacts"],
             "ce_commit": manifest["ce_commit"], "s01_commit": manifest["s01_commit"],
             "review_sha256": manifest["digests"]["review.txt"],
-            "limiter": check_limiter(manifest, records),
+            "limiter": check_limiter(manifest, records, explain=explain),
             "byte": check_bytes(manifest, records["byte.json"], records["byte_observed.json"],
                                 integer(records["limiter.json"], "rolling_ns", 1), review_bounds)}
 
