@@ -7,6 +7,15 @@ container. It proves the real chain `pgpublish.Record` → `pgread.New` → `han
 `httptest` with synthetic data. It is not proof of real authorities or of
 live client acceptance. `run.sh` is unchanged.
 
+The required `directional_usage` subtest (`testdata/usage_test.go`) exercises
+`pgusage.Read` on the same disposable database, separately from the HTTP
+fixture. It writes through `pgstore`, checks exact replay, subscription and
+epoch isolation, and holds a read-only snapshot across an independent write.
+It distinguishes unobserved usage and an unexplained starting balance from
+real zeroes, and checks that a finite reservation is not treated as traffic.
+The feed still needs current owner authority and evidence that **all** relevant
+reporters are current. The newest event timestamp alone cannot establish that.
+
 ## Run
 
 ```sh

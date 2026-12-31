@@ -605,6 +605,7 @@ func TestPublicationPostgresJourney(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
 	l := newPGLab(t, ctx)
+	t.Run("directional_usage", func(t *testing.T) { usageJourney(t, l.db) })
 
 	t.Run("served_from_postgres_index", func(t *testing.T) {
 		logs := captureLogs(t)
