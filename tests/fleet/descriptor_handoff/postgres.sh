@@ -20,8 +20,8 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgpublish/record.go fleet/migrations/registered.go \
-  fleet/migrations/e08/0300_published_projection.sql tests/fleet/descriptor_handoff/testdata/publication_test.go \
+for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/migrations/registered.go \
+  fleet/migrations/e08/0300_published_projection.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
   test -s "$root/$src" || { printf 'Missing input: %s\n' "$src" >&2; exit 2; }
@@ -40,8 +40,8 @@ module=$scratch/fleet
 mkdir -p "$module/internal/descriptorhandoff"
 # Original module files, untouched: lib/pq and the module path come from the real go.mod/go.sum.
 cp "$root/fleet/go.mod" "$root/fleet/go.sum" "$module/"
-# Non-test production sources only (same set as run.sh, plus pgpublish, pgread and migrations).
-for pkg in fleet/internal/accounting fleet/internal/feed fleet/internal/feed/delivery fleet/internal/feed/delivery/vlesslist \
+# Non-test production sources only (same set as run.sh, plus pgpublish, pgread, pgusage, pgstore and migrations).
+for pkg in fleet/internal/accounting fleet/internal/accounting/pgstore fleet/internal/feed/pgusage fleet/internal/feed fleet/internal/feed/delivery fleet/internal/feed/delivery/vlesslist \
   fleet/internal/feed/handoff fleet/internal/feed/pgread fleet/internal/feed/pgpublish fleet/internal/control/profileack managed/profile fleet/migrations; do
   dest=$scratch/${pkg}
   [[ $pkg == fleet/* ]] && dest=$module/${pkg#fleet/}
@@ -59,7 +59,7 @@ done
 # Exactly the six existing tests plus the new journey, all in package descriptorhandoff_test.
 tests=("$here"/*_test.go)
 [[ ${#tests[@]} == 6 ]] || { printf '%s\n' 'Expected exactly six existing descriptor_handoff tests' >&2; exit 2; }
-cp "${tests[@]}" "$here/testdata/publication_test.go" "$module/internal/descriptorhandoff/"
+cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$module/internal/descriptorhandoff/"
 
 cd "$module"
 go list -mod=readonly -m github.com/lib/pq >/dev/null
@@ -149,6 +149,7 @@ timeout 180 docker --host=unix:///var/run/docker.sock exec --user postgres "$id"
   env -i FLEET_PUBLICATION_TEST_PG=yes HANDOFF_CONTRACTS_V1="$croot" \
   /tmp/publication-parent.test -test.v -test.timeout=120s -test.run="^${named}\$" | tee "$scratch/${named}.log"
 grep -q "^--- PASS: ${named} " "$scratch/${named}.log"
+grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage " "$scratch/${named}.log"
 if grep -Eq '^\s*--- SKIP|^SKIP|\[no tests to run\]' "$scratch/${named}.log"; then
   printf '%s\n' 'Journey was skipped' >&2
   exit 1
