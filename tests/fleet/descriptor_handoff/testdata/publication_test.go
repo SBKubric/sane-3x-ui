@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,11 +24,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/accounting"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/accounting/pgstore"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/delivery"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/handoff"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/pgpublish"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/pgread"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/pgusage"
 	"github.com/SBKubric/sane-3x-ui/fleet/migrations"
 	_ "github.com/lib/pq"
 )
@@ -601,6 +605,181 @@ func (l *pgLab) wantFailure(t *testing.T, m *managedJourney, hs [2]http.Handler,
 	}
 }
 
+// coveredFeed serves the saved 0/17 publication through the production
+// pgread.ConfirmUsage and pgread.CoveredOwner, with real PostgreSQL ledgers.
+func (l *pgLab) coveredFeed(t *testing.T) {
+	ctx := l.ctx
+	m, _ := l.journey(t)
+	x := m.x
+	rc := *x.j.authority.Receipt // independently held base receipt, by value
+	if rc.Header.Usage.UpBytes != "0" || rc.Header.Usage.DownBytes != "17" || rc.Header.Usage.Reason != "" {
+		t.Fatal("unexpected base receipt usage")
+	}
+	const epoch = 11
+	at := time.Date(2026, time.December, 24, 11, 0, 0, 0, time.UTC)
+	if !rc.Header.Usage.ObservedAt.Equal(at) {
+		t.Fatal("unexpected base receipt fixture timestamp")
+	}
+	store := pgstore.New(l.db)
+	stream := func(n int) accounting.Issuer {
+		return accounting.Issuer{Chain: usageID(1, n), Node: usageID(2, n), Assignment: usageID(3, n), Generation: 1, Incarnation: usageID(4, n)}
+	}
+	apply := func(n int, down uint64, when time.Time) {
+		t.Helper()
+		is := stream(n)
+		b := pgstore.UsageBinding{Subscription: pgPubSubscription, Epochs: []uint64{epoch}, UnlimitedEpochs: []uint64{epoch}}
+		e := accounting.Event{Subscription: pgPubSubscription, Epoch: epoch, Down: down, ObservedAt: when, LocalCredential: "fixture-covered-local", Seq: 1}
+		ack, err := store.ApplyUsage(ctx, pgstore.UsageScope{Issuer: is, Bindings: map[string]pgstore.UsageBinding{"fixture-covered-local": b}},
+			accounting.Batch{Incarnation: is.Incarnation, FirstSeq: 1, Events: []accounting.Event{e}})
+		if err != nil || ack != 1 {
+			t.Fatal("fixture step failed: apply covered usage")
+		}
+	}
+	rep := func(n int, minAck uint64) pgusage.Reporter {
+		is := stream(n)
+		return pgusage.Reporter{Chain: is.Chain, Incarnation: is.Incarnation, Node: is.Node, Assignment: is.Assignment, Generation: is.Generation, MinAck: minAck}
+	}
+	cover := func(rs ...pgusage.Reporter) pgusage.Coverage {
+		return pgusage.Coverage{Subscription: pgPubSubscription, Epoch: epoch, VerifiedAt: rc.AsOf, ValidUntil: rc.ValidUntil.Add(time.Hour), Reporters: rs}
+	}
+	begin := func() *sql.Tx {
+		t.Helper()
+		tx, err := l.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		pgMust(t, err, "begin covered transaction")
+		return tx
+	}
+	confirm := func(c pgusage.Coverage, r feed.Receipt) (pgread.UsageProof, error) {
+		t.Helper()
+		tx := begin()
+		defer func() { _ = tx.Rollback() }()
+		return pgread.ConfirmUsage(ctx, tx, x.pub, &r, c)
+	}
+	refuseProof := func(step string, p pgread.UsageProof, err error) {
+		t.Helper()
+		if err != feed.ErrUntrustedSnapshot || !reflect.DeepEqual(p, pgread.UsageProof{}) {
+			t.Fatal("expected a fixed proof refusal: " + step)
+		}
+	}
+
+	pgMust(t, store.OpenUnlimited(ctx, pgPubSubscription, epoch, 0), "open covered epoch")
+	apply(601, 7, at.Add(-time.Minute))
+	p, err := confirm(cover(rep(601, 1), rep(602, 1)), rc)
+	refuseProof("stream 602 not yet written", p, err)
+	apply(602, 10, at)
+	proof, err := confirm(cover(rep(601, 1), rep(602, 1)), rc)
+	pgMust(t, err, "confirm usage")
+
+	// The trusted source: current owner from the journey, the saved proof, and an
+	// independently set roster; owner and handler share one trusted clock.
+	roster := []pgusage.Reporter{rep(601, 1), rep(602, 1)}
+	clock := x.j.authority.Context.Now
+	coverUntil := rc.ValidUntil.Add(time.Hour)
+	source := func(ctx context.Context, tx *sql.Tx, key delivery.ReadKey) (handoff.OwnerView, pgread.UsageProof, pgusage.Coverage, error) {
+		v, err := l.owner(m)(ctx, tx, key)
+		if err != nil {
+			return handoff.OwnerView{}, pgread.UsageProof{}, pgusage.Coverage{}, err
+		}
+		c := cover(slices.Clone(roster)...)
+		c.ValidUntil = coverUntil
+		return v, proof, c, nil
+	}
+	objects := 0
+	protected := l.object(m)
+	counted := func(ctx context.Context, tx *sql.Tx, pk handoff.PublicationKey, s string) (pgread.Protected, error) {
+		objects++
+		return protected(ctx, tx, pk, s)
+	}
+	now := func() time.Time { return clock } // one injected clock for owner and handler
+	var hs [2]http.Handler
+	for i, b64 := range []bool{false, true} {
+		load := pgread.New(l.db, pgread.CoveredOwner(source, now), counted)
+		hs[i] = handoff.NewManaged(handoff.ManagedConfig{
+			Authenticator: managedAuth{m},
+			Load: func(ctx context.Context, key delivery.ReadKey) (handoff.Records, error) {
+				l.loads++
+				return load(ctx, key)
+			},
+			Query:        feed.Query{Representation: representation, Protocols: []string{"VLESS"}},
+			Now:          now,
+			EncodeBase64: b64,
+		})
+	}
+	served := func(step string) {
+		t.Helper()
+		for i, b64 := range []bool{false, true} {
+			objects = 0
+			l.wantServed(t, m, hs[i], b64, clientA, clientB) // exact saved header and body
+			if objects != 1 {
+				t.Fatal("expected exactly one object read: " + step)
+			}
+		}
+	}
+	refused := func(step string) {
+		t.Helper()
+		objects = 0
+		l.wantFailure(t, m, hs, false, "UNTRUSTED_SNAPSHOT")
+		if objects != 0 {
+			t.Fatal("an object callback ran before refusal: " + step)
+		}
+	}
+
+	served("first")
+	apply(602, 10, at) // identical replay of the already-acknowledged batch
+	tx := begin()
+	u, err := pgusage.ReadCovered(ctx, tx, cover(roster...), clock)
+	pgMust(t, tx.Rollback(), "rollback")
+	if err != nil || u.UpBytes != "0" || u.DownBytes != "17" || u.Reason != "" || !u.ObservedAt.Equal(at) {
+		t.Fatal("replay must leave the independently read usage at 17")
+	}
+	served("replay")
+	roster = []pgusage.Reporter{rep(601, 1)}
+	refused("omitted reporter")
+	roster = []pgusage.Reporter{rep(601, 1), rep(602, 1), rep(603, 1)}
+	refused("late reporter")
+	roster = []pgusage.Reporter{rep(601, 1), rep(602, 2)}
+	refused("raised floor beyond ack")
+	roster = []pgusage.Reporter{rep(602, 1), rep(601, 1)} // reordered
+	served("reordered")
+
+	// A third stream adds 5 at the same time: 22 is proven independently, and the
+	// old proof still serves the saved 17 once the roster lists the new stream.
+	apply(603, 5, at)
+	roster = []pgusage.Reporter{rep(601, 1), rep(602, 1)}
+	refused("unlisted contributor")
+	roster = []pgusage.Reporter{rep(601, 1), rep(602, 1), rep(603, 1)}
+	tx = begin()
+	u, err = pgusage.ReadCovered(ctx, tx, cover(roster...), clock)
+	pgMust(t, tx.Rollback(), "rollback")
+	if err != nil || u.UpBytes != "0" || u.DownBytes != "22" || u.Reason != "" || !u.ObservedAt.Equal(at) {
+		t.Fatal("unexpected current coverage usage")
+	}
+	served("grown ledger")
+
+	// The saved 17 cannot be reminted from the changed ledger, with or without a
+	// legitimately higher floor.
+	p, err = confirm(cover(roster...), rc)
+	refuseProof("remint 17 from 22", p, err)
+	p, err = confirm(cover(rep(601, 1), rep(602, 1)), rc)
+	refuseProof("remint 17 without new stream", p, err)
+	p, err = confirm(cover(rep(601, 2), rep(602, 1), rep(603, 1)), rc)
+	refuseProof("floor beyond observed ack", p, err)
+	roster = []pgusage.Reporter{rep(601, 2), rep(602, 1), rep(603, 1)}
+	refused("served floor beyond observed ack")
+
+	// At the exact receipt expiry only the receipt, not the coverage, is over.
+	roster = []pgusage.Reporter{rep(601, 1), rep(602, 1), rep(603, 1)}
+	tx = begin()
+	u, err = pgusage.ReadCovered(ctx, tx, cover(roster...), rc.ValidUntil)
+	pgMust(t, tx.Rollback(), "rollback")
+	if err != nil || u.DownBytes != "22" {
+		t.Fatal("coverage must outlast the receipt")
+	}
+	clock = rc.ValidUntil
+	refused("receipt expiry")
+	clock = x.j.authority.Context.Now
+	served("restored clock")
+}
+
 func TestPublicationPostgresJourney(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
@@ -721,6 +900,8 @@ func TestPublicationPostgresJourney(t *testing.T) {
 		l.recordConflicts(t)
 		l.recordContention(t)
 	})
+
+	t.Run("covered_feed", l.coveredFeed)
 
 	// Rows were only ever inserted by this test; nothing was changed or removed.
 	if got := l.count(t); got != l.rows {

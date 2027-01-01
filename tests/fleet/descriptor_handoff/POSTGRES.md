@@ -62,6 +62,16 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    and label, verifies none remain, and prints `PG teardown confirmed`
    (or fails with `unconfirmed`).
 
+The `covered_feed` case uses the real `pgread.ConfirmUsage` and `CoveredOwner`
+with the managed HTTP handler. A receipt for 17 bytes cannot be confirmed
+until the second reporter arrives. Replay does not increase usage. After a
+third stream raises the committed total to 22, both formats still serve the
+previously confirmed 17-byte header inside its original window. A fresh proof
+for the old amount cannot be issued from that newer snapshot. Incomplete
+coverage, an unacknowledged floor and the exact expiry boundary must return
+503 without calling the protected object reader. The clock, authority, roster,
+publication and object provider are test inputs, not a deployed feed.
+
 The acknowledged fixture publications go through the actual index writer;
 raw SQL is reserved for deliberately inconsistent fixture rows. The test
 replays writes, rejects conflicting keys and reused references, and holds
