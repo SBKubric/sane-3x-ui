@@ -9,7 +9,7 @@ import (
 // RegisteredBootstrapSQL renders one PostgreSQL 17 transaction from RegisteredPlan.
 // It does not open a connection. Execute the whole script in a fresh session with
 // stop-on-error enabled, outside any existing transaction. Only reviewed,
-// transactional SQL for fleet_core, E07's 0200 through 0203 and E08's 0300 and 0301 is supported.
+// transactional SQL for fleet_core, E07's 0200 through 0203 and E08's 0300 through 0302 is supported.
 func RegisteredBootstrapSQL() (string, error) {
 	plan, err := RegisteredPlan()
 	if err != nil {
@@ -25,15 +25,17 @@ func renderBootstrapSQL(plan []Migration) (string, error) {
 	}
 	versions := make([]string, 0, len(plan))
 	hasLedger, hasUsage, hasUnlimited := false, false, false
-	hasProjection := false
+	hasProjection, hasPublishedUsage := false, false
 	for _, m := range plan {
 		// Plan validates the owner/package/schema tuple. A reserved range alone
 		// does not opt an entire package into execution.
 		accounting := m.Schema == "fleet_accounting" && (m.Version == 200 ||
 			(m.Version == 201 && hasLedger) || (m.Version == 202 && hasLedger && hasUsage) ||
 			(m.Version == 203 && hasLedger && hasUsage && hasUnlimited))
-		// Usage evidence requires the publication index. Other E08 versions stay opt-in.
-		publication := m.Schema == "fleet_feed" && (m.Version == 300 || (m.Version == 301 && hasProjection))
+		// Admit only the registered E08 prefix, in order.
+		publication := m.Schema == "fleet_feed" && (m.Version == 300 ||
+			(m.Version == 301 && hasProjection) ||
+			(m.Version == 302 && hasProjection && hasPublishedUsage))
 		if (m.Schema != "fleet_core" && !accounting && !publication) || validate(m) != nil {
 			return "", fmt.Errorf("migration %d is outside fleet_core and supported E07/E08 bootstrap order", m.Version)
 		}
@@ -46,6 +48,8 @@ func renderBootstrapSQL(plan []Migration) (string, error) {
 			hasUnlimited = true
 		case 300:
 			hasProjection = true
+		case 301:
+			hasPublishedUsage = true
 		}
 		versions = append(versions, fmt.Sprint(m.Version))
 	}
