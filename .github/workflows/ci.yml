@@ -8,6 +8,7 @@ on:
         tags-ignore:
             - "v*"
     pull_request:
+    workflow_dispatch:
 
 permissions:
     contents: read
@@ -19,6 +20,9 @@ jobs:
         steps:
             - name: Checkout repository
               uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
 
             - name: Set up Go
               uses: actions/setup-go@v6
@@ -26,16 +30,46 @@ jobs:
                   go-version-file: go.mod
                   cache: true
 
+            - name: Check and select panel scope
+              id: scope
+              env:
+                  PR_BASE: ${{ github.event.pull_request.base.sha }}
+                  PR_HEAD: ${{ github.event.pull_request.head.sha }}
+              run: |
+                  python3 -B tools/e14/test_panel_scope.py
+                  decision="$(python3 -IB tools/e14/panel_scope.py)"
+                  # Tagged handoffs are tested separately. Any ordinary Go
+                  # package under tests/fleet belongs to the root module.
+                  if [[ "$decision" == mode=fleet ]]; then
+                      if ! packages="$(go list -mod=readonly ./tests/fleet/...)" || [[ -n "$packages" ]]; then
+                          decision=mode=full
+                      fi
+                  fi
+                  echo "$decision" | tee -a "$GITHUB_OUTPUT"
+
+            # E14 runs Fleet, schema fixtures and the three-repo contract on
+            # every integration PR. Also exercise the tagged reader handoff.
+            - name: Check isolated Fleet handoff
+              if: github.event_name == 'pull_request' && github.base_ref == 'feat-multiple-routes'
+              run: |
+                  export TMPDIR="$RUNNER_TEMP"
+                  GOCACHE="$(go env GOCACHE)"
+                  export GOCACHE
+                  sh tests/fleet/descriptor_handoff/run.sh
+
             - name: Build
+              if: steps.scope.outputs.mode != 'fleet'
               run: go build ./...
 
             # The release and the Docker image build main.go on its own, not the
             # package: a helper of package main in another file breaks them while
             # `go build ./...` stays green (v1.9.0-chain.14).
             - name: Build main.go as the release does
+              if: steps.scope.outputs.mode != 'fleet'
               run: go build -o /dev/null main.go
 
             - name: Vet
+              if: steps.scope.outputs.mode != 'fleet'
               run: go vet ./...
 
             - name: Check formatting
@@ -48,11 +82,13 @@ jobs:
                   fi
 
             - name: Staticcheck
+              if: steps.scope.outputs.mode != 'fleet'
               run: |
                   go install honnef.co/go/tools/cmd/staticcheck@latest
                   staticcheck ./...
 
             - name: Unreachable code
+              if: steps.scope.outputs.mode != 'fleet'
               run: |
                   go install golang.org/x/tools/cmd/deadcode@latest
                   output=$(deadcode -test ./...)
@@ -67,4 +103,5 @@ jobs:
             # web/service alone takes about ten minutes under -race, Go's default
             # timeout per package, hence the longer one.
             - name: Test with the race detector
-              run: go test -race -count=1 -timeout 25m ./...
+              if: steps.scope.outputs.mode != 'fleet'
+              run: go test -race -count=1 -shuffle=on -timeout 25m ./...
