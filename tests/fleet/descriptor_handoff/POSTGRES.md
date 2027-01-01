@@ -42,14 +42,14 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    `control/operations`, `managed/profile`
    and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
    `fleet` module with the original `go.mod`/`go.sum`.
-2. Copies the six base tests and the publication, usage, reopen, finite, catalog and catalog-feed tests into
+2. Copies the six base tests and the publication, usage, reopen, finite, catalog, catalog-feed, role and process tests into
    `internal/descriptorhandoff`.
 3. `go vet` with each tag set, then `go test -c -race` with both tags.
 4. Starts a pinned-image container (same lifecycle as `usage_handoff/run.sh`):
    label `fleet.publication.handoff=<scratch>`, `--network=none`, no host
    mounts, no published ports, tmpfs data, `listen_addresses` empty. Label,
    network mode, ports and mounts are verified through `docker inspect`.
-5. Creates `fleet_publication_test`, copies in only the test binary and four
+5. Creates `fleet_publication_test`, copies in the test binary, tagged lab command and four
    official JSONs (`ct/fixtures/negotiation.json`, `cf/scenarios.golden.json`,
    `cf/wire.golden.json`, `ce/entitlement.golden.json`) with
    world-readable modes, and checks as `postgres` that they are readable.
@@ -95,7 +95,7 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    proxies and refuses redirects. It checks both exact bodies and the logical
    header, a new handler and server against the same database, and denial of
    the original path after revocation. No host listener or public route is
-   involved; this is not service-process or database restart evidence.
+   involved; this in-process pass alone does not demonstrate a restart.
    For these HTTPS reads the test seals a previously validated synthetic
    publication. `RecordSealed` writes the projection, usage evidence and
    ciphertext in one transaction. Suppression or substitution of the stored
@@ -119,8 +119,27 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    refused by the stored evidence check before object access. A malformed
    newer checkpoint never falls back to the earlier one. A pinned transaction
    keeps its original snapshot; a new one refuses after withdrawal even when
-   a later valid-looking record exists. Provisioning here uses the disposable
-   database owner, not a deployed writer role or live evidence collector.
+   a later valid-looking record exists.
+
+   The runner also builds `fleet/cmd/feed-lab` with `-tags=fleet_feed_lab`,
+   verifies the copied executable and starts it only inside this container.
+   The parent supplies synthetic scope, exclusion probe, keys, clock and
+   format over a private pipe, not the subscriber credential, profiles,
+   authority or configuration. The client sends its request over verified
+   loopback TLS 1.3. It checks both encodings and restarts the plain reader
+   with the same database. That process must switch from 200 to 503 for
+   conflicting usage, malformed evidence and withdrawal without restarting.
+   New processes for both formats must return 401 after bearer revocation.
+   The parent closes stdin and requires clean exit without extra output.
+
+   The database owner sets up three fresh roles. Only the authority role
+   inserts checkpoint records in this test. The child reads through the
+   separate read-only role. The publisher role's grants and session are
+   checked, but the original fixture owner still publishes the sealed object.
+   These are database privilege checks, not OS isolation: the disposable
+   server trusts its local socket. The fixed scope and clock, online policy
+   and operator records are synthetic. This does not establish a deployed
+   identity provider, database restart, real client import or public route.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,5,200,201,202,203,300,301,302,303,304}`.

@@ -1233,10 +1233,9 @@ DROP SEQUENCE public.fleet_sealed_probe_hits`)
 
 	// E08: independent current owner. Runs after the last successful TLS and
 	// storage-miss controls of the in-process owner and before the bearer is
-	// revoked. The fixture DB owner writes the checkpoint rows, which proves
-	// behavior only, not permissions: in production this INSERT is trusted as
-	// authority and its role must be separate from the publication and service
-	// roles. Evidence holds no bearer value, digest or protected client body.
+	// revoked. The fixture grants checkpoint INSERT to a separate role. Inputs
+	// remain synthetic and the fixture owner retains administrative privileges.
+	// Evidence excludes bearer credentials, bearer digests and client bodies.
 	func() {
 		ckKey := pk.Scope
 		ckOnline := true
@@ -1300,14 +1299,20 @@ DROP SEQUENCE public.fleet_sealed_probe_hits`)
 				refused(step, tx)
 			}
 		}
+		authorityDB := feedRoles(t, ctx, l.db)
 		insert := func(step string, seq int64, withdrawn bool, ev []byte) {
 			t.Helper()
 			var arg any
 			if !withdrawn {
 				arg = ev
 			}
-			exec(step, `INSERT INTO fleet_feed.owner_checkpoint (account_id, subscription_id, bearer_revision, representation, sequence_no, withdrawn, evidence)
+			result, err := authorityDB.ExecContext(ctx, `INSERT INTO fleet_feed.owner_checkpoint (account_id, subscription_id, bearer_revision, representation, sequence_no, withdrawn, evidence)
 VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckKey.BearerRevision, ckKey.Representation, seq, withdrawn, arg)
+			pgMust(t, err, step)
+			n, err := result.RowsAffected()
+			if err != nil || n != 1 {
+				t.Fatal("expected exactly one authority record")
+			}
 		}
 
 		// No fallback: the complete sealed publication exists, yet there is no
@@ -1382,6 +1387,17 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 		sr, sc, sp, sb := x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings
 		x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings = nil, nil, nil, nil
 		catFeedEndpointTLS(t, ctx, l, fa, ckSource, sealedObject, now, body, &objects, false, sst)
+		// A separate executable reconstructs the feed using a read-only role.
+		// No authority or publication is sent over the startup pipe.
+		for _, b64 := range []bool{false, true} {
+			check, stop := startFeedProcess(t, ctx, sub, sealKey, clock, b64, body(b64))
+			check(http.StatusOK)
+			stop()
+		}
+		check, stop := startFeedProcess(t, ctx, sub, sealKey, clock, false, body(false))
+		defer stop()
+		check(http.StatusOK)
+		t.Log("isolated reader: verified both encodings and plain restart")
 		x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings = sr, sc, sp, sb
 
 		// A repeatable-read snapshot reserved at sequence 1 stays positive through
@@ -1416,6 +1432,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 		ev2, err := pgread.EncodeCheckpoint(changed, cover(), 2)
 		pgMust(t, err, "encode checkpoint 2")
 		insert("changed header sequence 2", 2, false, ev2)
+		check(http.StatusServiceUnavailable)
 
 		// The owner alone accepts the changed header, but the complete load
 		// fails closed because stored usage evidence is still 17.
@@ -1433,6 +1450,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 
 		// A later malformed newest sequence never falls back to sequence 2 or 1.
 		insert("malformed sequence 3", 3, false, []byte(`{}`))
+		check(http.StatusServiceUnavailable)
 		fresh("malformed newest sequence 3", false)
 		objects = 0
 		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
@@ -1442,11 +1460,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 
 		// Withdrawal is final: a later independently valid record cannot revive.
 		insert("withdraw sequence 4", 4, true, nil)
+		check(http.StatusServiceUnavailable)
 		positive("held after withdrawal", held)
 		fresh("new snapshot after withdrawal", false)
 		ev5, err := pgread.EncodeCheckpoint(ckView, cover(), 5)
 		pgMust(t, err, "encode checkpoint 5")
 		insert("later valid sequence 5", 5, false, ev5)
+		check(http.StatusServiceUnavailable)
+		t.Log("isolated reader: mismatched, malformed and withdrawn authority refused")
 		fresh("sequence 5 after withdrawal", false)
 		objects = 0
 		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
@@ -1501,6 +1522,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 	})
 	// The original raw path is refused by the same endpoint after the revoke.
 	tlsPass(true)
+	for _, b64 := range []bool{false, true} {
+		check, stop := startFeedProcess(t, ctx, sub, sealKey, clock, b64, body(b64))
+		check(http.StatusUnauthorized)
+		stop()
+	}
+	t.Log("isolated reader: revoked credential refused on restart")
 	balance("after bearer directory", 17, 3)
 	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
 		t.Fatal("a published row changed after the bearer directory pass")
