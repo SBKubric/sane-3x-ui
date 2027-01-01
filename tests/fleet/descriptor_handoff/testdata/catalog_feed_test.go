@@ -10,8 +10,11 @@ package descriptorhandoff_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +28,7 @@ import (
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/accounting/pgstore"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/control/catalog"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/bearer"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/delivery"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/handoff"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/pgread"
@@ -81,6 +85,155 @@ func (a *catFeedAuth) unexpected() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.bad
+}
+
+// catFeedBearerLookup is the synthetic trusted current source behind
+// bearer.New: strict digest match, one disposable path segment.
+type catFeedBearerLookup struct {
+	want    bearer.Digest
+	rec     bearer.Record
+	current bool
+	err     error
+	calls   int
+	failOn  int  // fail this 1-based lookup of the current request
+	flip    bool // revoke right after the next successful answer
+}
+
+func (s *catFeedBearerLookup) fn(_ context.Context, d bearer.Digest) (bearer.Record, bool, error) {
+	s.calls++
+	if s.err != nil || (s.failOn != 0 && s.calls == s.failOn) {
+		return bearer.Record{}, false, errors.New("fixture lookup unavailable")
+	}
+	if !hmac.Equal(d[:], s.want[:]) {
+		return bearer.Record{}, false, nil
+	}
+	r := s.rec
+	r.Digest, r.Current = s.want, s.current
+	if s.flip {
+		s.flip, s.current = false, false
+	}
+	return r, true, nil
+}
+
+// catFeedBearerPass serves the same stored 17 feed through a real ServeMux and
+// a real bearer.Authenticator, in both formats. Synthetic fixture check only.
+func catFeedBearerPass(t *testing.T, ctx context.Context, l *pgLab, m *managedJourney, fa *catFeedAuth,
+	mk func(delivery.Authenticator, bool) http.Handler, body func(bool) string, objects *int) {
+	t.Helper()
+	const seg, probe, other = "synthetic-bearer-disposable-0001", "synthetic-bearer-monitor-0001", "synthetic-bearer-absent-0001"
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(0x41 + i)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("fleet/feed/subid/v1\x00" + seg))
+	var want bearer.Digest
+	copy(want[:], mac.Sum(nil))
+	c := *m.x.j.authority.Caller
+	st := &catFeedBearerLookup{want: want, current: true,
+		rec: bearer.Record{AccountID: c.AccountID, SubscriptionID: c.SubscriptionID, BearerRevision: c.BearerRevision}}
+	auth, err := bearer.New(key, probe, st.fn)
+	pgMust(t, err, "bearer new")
+	leaks := []string{seg, probe, other, hex.EncodeToString(key), hex.EncodeToString(want[:]), string(want[:]), "synthetic-bearer"}
+
+	for _, b64 := range []bool{false, true} {
+		mux := http.NewServeMux()
+		mux.Handle("GET /sub/{subid}", mk(auth, b64))
+		get := func(id string) *httptest.ResponseRecorder {
+			m.authPaths, l.loads, l.probes, *objects, st.calls = nil, 0, nil, 0, 0
+			rctx, rcancel := context.WithTimeout(ctx, 20*time.Second)
+			defer rcancel()
+			req := httptest.NewRequestWithContext(rctx, http.MethodGet, "/sub/"+id, nil)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			return rec
+		}
+		safe := func(rec *httptest.ResponseRecorder, step string) {
+			t.Helper()
+			all := rec.Body.String()
+			for k, v := range rec.Header() {
+				all += k + strings.Join(v, "")
+			}
+			for _, s := range leaks {
+				if strings.Contains(all, s) {
+					t.Fatal("a bearer value reached a response: " + step)
+				}
+			}
+			noProtectedIn(t, rec)
+			l.noStoredIn(t, rec)
+		}
+		denied := func(step, id string, calls int) {
+			t.Helper()
+			before := fa.n()
+			rec := get(id)
+			r := rec.Result()
+			if r.StatusCode != http.StatusUnauthorized || rec.Body.String() != `{"code":"UNAUTHENTICATED","message":"Access denied","retryable":false}` ||
+				len(r.Header.Values("Subscription-Userinfo")) != 0 || r.Header.Get("Content-Type") != "application/json" ||
+				r.Header.Get("Cache-Control") != "no-store, private" || len(r.Header) != 2 || strings.Contains(rec.Body.String(), "vless://") {
+				t.Fatalf("expected the fixed 401: %s (status %d)", step, r.StatusCode)
+			}
+			safe(rec, step)
+			revoked := step == "revoked between authentications"
+			if st.calls != calls || (!revoked && *objects != 0) || (revoked && *objects != 1) {
+				t.Fatal("unexpected lookup or object count: " + step)
+			}
+			if revoked {
+				if l.loads != 1 || fa.n()-before != 1 {
+					t.Fatal("expected exactly one load before the second authentication: " + step)
+				}
+			} else if l.loads != 0 || fa.n() != before {
+				t.Fatal("a load ran before refusal: " + step)
+			}
+		}
+		ok := func(step string) {
+			t.Helper()
+			before := fa.n()
+			rec := get(seg)
+			wantFinite(t, rec, body(b64))
+			if l.loads != 1 || st.calls != 2 || *objects != 1 || fa.n()-before != 1 {
+				t.Fatal("expected one load, two lookups and one object read: " + step)
+			}
+			l.wantProbes(t, true)
+		}
+
+		ok("success")
+		denied("clean miss", other, 1)
+		denied("technical probe", probe, 0)
+
+		st.err = errors.New("fixture lookup unavailable")
+		before := fa.n()
+		rec := get(seg)
+		wantUnavailable(t, rec, "UNTRUSTED_SNAPSHOT")
+		safe(rec, "unavailable lookup")
+		if st.calls != 1 || l.loads != 0 || *objects != 0 || fa.n() != before {
+			t.Fatal("unexpected work on an unavailable lookup")
+		}
+		st.err = nil
+
+		st.flip = true
+		denied("revoked between authentications", seg, 2)
+		if st.flip {
+			t.Fatal("the mid-read revocation did not run")
+		}
+		st.current = true
+		ok("restored")
+
+		// Second authentication backend unavailable: the first lookup succeeds,
+		// the second fails. Nothing from the stored feed may be disclosed.
+		st.failOn = 2
+		before = fa.n()
+		rec = get(seg)
+		wantUnavailable(t, rec, "UNTRUSTED_SNAPSHOT")
+		safe(rec, "second lookup unavailable")
+		if len(rec.Result().Header.Values("Subscription-Userinfo")) != 0 || strings.Contains(rec.Body.String(), "vless://") {
+			t.Fatal("client metadata or feed body reached an unavailable response")
+		}
+		if st.calls != 2 || l.loads != 1 || fa.n()-before != 1 || *objects != 1 {
+			t.Fatal("unexpected work on a second-lookup outage")
+		}
+		st.failOn = 0
+		ok("recovered after second-lookup outage")
+	}
 }
 
 func TestCatalogFeed(t *testing.T) {
@@ -335,6 +488,18 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 	}
 
 	served("at 17")
+	catFeedBearerPass(t, ctx, l, m, fa, func(a delivery.Authenticator, b64 bool) http.Handler {
+		return handoff.NewManaged(handoff.ManagedConfig{
+			Authenticator: a,
+			Load: func(ctx context.Context, key delivery.ReadKey) (handoff.Records, error) {
+				l.loads++
+				return pgread.New(l.db, pgread.CatalogOwner(source, catStore, now), counted)(ctx, key)
+			},
+			Query:        feed.Query{Representation: representation, Protocols: []string{"VLESS"}},
+			Now:          now,
+			EncodeBase64: b64,
+		})
+	}, body, &objects)
 	pinned("one free pool connection")
 
 	// A wrong target and a withdrawn authorization are both refused before any

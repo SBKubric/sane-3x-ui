@@ -37,7 +37,7 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
 
 ## What it does
 
-1. Stages non-test sources of `internal/accounting`, `feed` (+`delivery`,
+1. Stages non-test sources of `internal/accounting`, `feed` (+`bearer`, `delivery`,
    `vlesslist`, `handoff`, `pgpublish`, `pgread`), `control/profileack`, `control/catalog`,
    `control/operations`, `managed/profile`
    and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
@@ -74,6 +74,11 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    only in its disposable database to exercise state changes. The authenticated
    caller, service authorization, clock, protected objects and reporter roster
    are synthetic; this does not exercise a live URL or data-plane enforcement.
+   At 17 spent, a separate in-process `ServeMux` uses `bearer.New` with a
+   synthetic digest lookup instead of the fixture header. Both formats check
+   success, an unknown segment and an excluded probe, withdrawal between the
+   two checks, and lookup failure on either check. This does not register a
+   runtime route or implement a persistent current credential directory.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,5,200,201,202,203,300,301}`.
