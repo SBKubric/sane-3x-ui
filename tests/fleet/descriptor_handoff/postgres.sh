@@ -20,7 +20,7 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgread/store.go fleet/internal/feed/pgread/quota.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
+for src in fleet/cmd/feed-lab/{main,database,main_test}.go tests/fleet/descriptor_handoff/testdata/feed_{roles,process}_test.go fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgread/store.go fleet/internal/feed/pgread/quota.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
   fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go tests/fleet/descriptor_handoff/testdata/reopen_test.go tests/fleet/descriptor_handoff/testdata/finite_test.go tests/fleet/descriptor_handoff/testdata/catalog_test.go tests/fleet/descriptor_handoff/testdata/catalog_feed_test.go tests/fleet/descriptor_handoff/testdata/catalog_journey_test.go fleet/internal/feed/pgread/catalog.go fleet/internal/control/catalog/store.go fleet/migrations/e02/0004_subscription_catalog.sql \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
@@ -59,7 +59,7 @@ done
 # Six base test files plus the PostgreSQL journey, accounting, reopen, finite, catalog and catalog-feed cases, all in package descriptorhandoff_test.
 tests=("$here"/*_test.go)
 [[ ${#tests[@]} == 6 ]] || { printf '%s\n' 'Expected exactly six existing descriptor_handoff tests' >&2; exit 2; }
-cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$here/testdata/reopen_test.go" "$here/testdata/finite_test.go" "$here/testdata/catalog_test.go" "$here/testdata/catalog_journey_test.go" "$here/testdata/catalog_feed_test.go" "$module/internal/descriptorhandoff/"
+cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$here/testdata/reopen_test.go" "$here/testdata/finite_test.go" "$here/testdata/catalog_test.go" "$here/testdata/catalog_journey_test.go" "$here/testdata/catalog_feed_test.go" "$here/testdata/feed_roles_test.go" "$here/testdata/feed_process_test.go" "$module/internal/descriptorhandoff/"
 
 cd "$module"
 go list -mod=readonly -m github.com/lib/pq >/dev/null
@@ -68,7 +68,12 @@ go vet -buildvcs=false -mod=readonly -p 1 -tags=fleet_descriptor_handoff ./...
 go vet -buildvcs=false -mod=readonly -p 1 -tags="$tags" ./...
 bin=$scratch/publication.test
 go test -buildvcs=false -mod=readonly -race -p 1 -tags="$tags" -c -o "$bin" ./internal/descriptorhandoff
-chmod 755 "$bin"
+# Only this isolated runner builds and installs the tagged command.
+lab=$scratch/fleet-feed-lab
+go vet -C "$root/fleet" -buildvcs=false -mod=readonly -p 1 -tags=fleet_feed_lab ./cmd/feed-lab
+go test -C "$root/fleet" -buildvcs=false -mod=readonly -race -p 1 -count=1 -tags=fleet_feed_lab ./cmd/feed-lab
+go build -C "$root/fleet" -buildvcs=false -trimpath -mod=readonly -race -p 1 -tags=fleet_feed_lab -o "$lab" ./cmd/feed-lab
+chmod 755 "$bin" "$lab"
 
 # Only four official synthetic fixtures, same relative paths, world-readable for the postgres user.
 stage=$scratch/contracts
@@ -138,6 +143,9 @@ run createdb fleet_publication_test
 croot=/tmp/handoff-contracts
 run mkdir -m 755 "$croot"
 dock cp "$bin" "$id:/tmp/publication-parent.test"
+dock cp "$lab" "$id:/tmp/fleet-feed-lab"
+run test -x /tmp/fleet-feed-lab
+test "$(sha256sum "$lab" | cut -d' ' -f1)" = "$(run sha256sum /tmp/fleet-feed-lab | cut -d' ' -f1)"
 dock cp "$stage/." "$id:$croot"
 run test -x /tmp/publication-parent.test
 for f in "${files[@]}"; do run test -r "$croot/$f"; done
