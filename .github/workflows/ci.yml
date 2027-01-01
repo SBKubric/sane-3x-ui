@@ -1,14 +1,8 @@
 name: CI
 
 on:
-    push:
-        branches:
-            - main
-            - dev
-        tags-ignore:
-            - "v*"
     pull_request:
-    workflow_dispatch:
+        types: [opened, synchronize, reopened, edited]
 
 permissions:
     contents: read
@@ -24,33 +18,26 @@ jobs:
                   fetch-depth: 2
                   persist-credentials: false
 
+            - name: Validate PR route and select checks
+              id: route
+              env:
+                  HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+              run: |
+                  python3 -IB .github/ci/test_route.py
+                  python3 -IB .github/ci/route.py
+                  python3 -IB .github/ci/test_stack_go.py
+
             - name: Set up Go
               uses: actions/setup-go@v6
               with:
                   go-version-file: go.mod
                   cache: true
 
-            - name: Check and select panel scope
-              id: scope
-              env:
-                  PR_BASE: ${{ github.event.pull_request.base.sha }}
-                  PR_HEAD: ${{ github.event.pull_request.head.sha }}
-              run: |
-                  python3 -B tools/e14/test_panel_scope.py
-                  decision="$(python3 -IB tools/e14/panel_scope.py)"
-                  # Tagged handoffs are tested separately. Any ordinary Go
-                  # package under tests/fleet belongs to the root module.
-                  if [[ "$decision" == mode=fleet ]]; then
-                      if ! packages="$(go list -mod=readonly ./tests/fleet/...)" || [[ -n "$packages" ]]; then
-                          decision=mode=full
-                      fi
-                  fi
-                  echo "$decision" | tee -a "$GITHUB_OUTPUT"
+            - name: Test touched packages and smoke controls
+              if: steps.route.outputs.mode == 'stack'
+              run: python3 -IB .github/ci/stack_go.py panel
 
-            # E14 runs Fleet, schema fixtures and the three-repo contract on
-            # every integration PR. Also exercise the tagged reader handoff.
             - name: Check isolated Fleet handoff
-              if: github.event_name == 'pull_request' && github.base_ref == 'feat-multiple-routes'
               run: |
                   export TMPDIR="$RUNNER_TEMP"
                   GOCACHE="$(go env GOCACHE)"
@@ -58,18 +45,18 @@ jobs:
                   sh tests/fleet/descriptor_handoff/run.sh
 
             - name: Build
-              if: steps.scope.outputs.mode != 'fleet'
+              if: steps.route.outputs.mode == 'full'
               run: go build ./...
 
             # The release and the Docker image build main.go on its own, not the
             # package: a helper of package main in another file breaks them while
             # `go build ./...` stays green (v1.9.0-chain.14).
             - name: Build main.go as the release does
-              if: steps.scope.outputs.mode != 'fleet'
+              if: steps.route.outputs.mode == 'full'
               run: go build -o /dev/null main.go
 
             - name: Vet
-              if: steps.scope.outputs.mode != 'fleet'
+              if: steps.route.outputs.mode == 'full'
               run: go vet ./...
 
             - name: Check formatting
@@ -82,13 +69,13 @@ jobs:
                   fi
 
             - name: Staticcheck
-              if: steps.scope.outputs.mode != 'fleet'
+              if: steps.route.outputs.mode == 'full'
               run: |
                   go install honnef.co/go/tools/cmd/staticcheck@latest
                   staticcheck ./...
 
             - name: Unreachable code
-              if: steps.scope.outputs.mode != 'fleet'
+              if: steps.route.outputs.mode == 'full'
               run: |
                   go install golang.org/x/tools/cmd/deadcode@latest
                   output=$(deadcode -test ./...)
@@ -103,5 +90,18 @@ jobs:
             # web/service alone takes about ten minutes under -race, Go's default
             # timeout per package, hence the longer one.
             - name: Test with the race detector
-              if: steps.scope.outputs.mode != 'fleet'
+              if: steps.route.outputs.mode == 'full'
               run: go test -race -count=1 -shuffle=on -timeout 25m ./...
+
+            - name: Set up Node for Playwright
+              if: steps.route.outputs.mode == 'full'
+              uses: actions/setup-node@v6
+              with:
+                  node-version: 22
+                  cache: npm
+                  cache-dependency-path: e2e/package-lock.json
+
+            - name: Playwright against isolated Docker images
+              if: steps.route.outputs.mode == 'full'
+              timeout-minutes: 30
+              run: make e2e
