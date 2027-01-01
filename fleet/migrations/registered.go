@@ -14,6 +14,9 @@ var neutralEnrollmentSQL string
 //go:embed e02/0004_subscription_catalog.sql
 var subscriptionCatalogSQL string
 
+//go:embed e02/0005_single_subscription.sql
+var singleSubscriptionSQL string
+
 //go:embed e07/0200_create_accounting.sql
 var createAccountingSQL string
 
@@ -58,6 +61,12 @@ func RegisteredPlan() ([]Migration, error) {
 		Package: "fleet/internal/control",
 		Schema:  "fleet_core",
 		SQL:     subscriptionCatalogSQL,
+	}, Migration{
+		Version: 5,
+		Owner:   "E02",
+		Package: "fleet/internal/control",
+		Schema:  "fleet_core",
+		SQL:     singleSubscriptionSQL,
 	}, Migration{
 		Version: 200,
 		Owner:   "E07",
