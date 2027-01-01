@@ -77,11 +77,16 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    At 17 spent, a separate in-process `ServeMux` uses `bearer.New` with a
    synthetic digest lookup instead of the fixture header. Both formats check
    success, an unknown segment and an excluded probe, withdrawal between the
-   two checks, and lookup failure on either check. This does not register a
-   runtime route or implement a persistent current credential directory.
+   two checks, and lookup failure on either check. A second pass uses
+   `bearer.Postgres` with a disposable server key and a database-backed
+   directory. It verifies both formats, commits revocation between the
+   publication read and final authentication, checks subsequent rejection
+   before a load, and checks generation ordering and conflicting history.
+   Directory writes are fixture-only, not a control-plane API. No runtime
+   route is registered.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
-   `{1,2,3,4,5,200,201,202,203,300,301}`.
+   `{1,2,3,4,5,200,201,202,203,300,301,302}`.
 8. On every exit removes only the container whose id matches the saved cidfile
    and label, verifies none remain, and prints `PG teardown confirmed`
    (or fails with `unconfirmed`).

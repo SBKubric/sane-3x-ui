@@ -35,6 +35,9 @@ var publishedProjectionSQL string
 //go:embed e08/0301_published_usage.sql
 var publishedUsageSQL string
 
+//go:embed e08/0302_bearer_directory.sql
+var bearerDirectorySQL string
+
 // RegisteredPlan is the single E02 registration point for compiled migrations.
 func RegisteredPlan() ([]Migration, error) {
 	return Plan(Migration{
@@ -103,5 +106,11 @@ func RegisteredPlan() ([]Migration, error) {
 		Package: "fleet/internal/feed",
 		Schema:  "fleet_feed",
 		SQL:     publishedUsageSQL,
+	}, Migration{
+		Version: 302,
+		Owner:   "E08",
+		Package: "fleet/internal/feed",
+		Schema:  "fleet_feed",
+		SQL:     bearerDirectorySQL,
 	})
 }

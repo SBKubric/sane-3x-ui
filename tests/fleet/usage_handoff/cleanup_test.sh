@@ -43,7 +43,7 @@ case $1 in
   exec)
     case $* in
       *server_version_num*) printf '170005||t\n' ;;
-      *array_agg*) printf '{1,2,3,4,5,200,201,202,203,300,301}\n' ;;
+      *array_agg*) printf '{1,2,3,4,5,200,201,202,203,300,301,302}\n' ;;
       *-test.run=*) printf '%s\n' '--- PASS: TestUsageTransportJoint (fixture)' ;;
     esac ;;
   cp) : ;;

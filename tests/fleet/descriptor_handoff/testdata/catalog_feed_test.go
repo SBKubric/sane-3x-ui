@@ -16,6 +16,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -234,6 +235,253 @@ func catFeedBearerPass(t *testing.T, ctx context.Context, l *pgLab, m *managedJo
 		st.failOn = 0
 		ok("recovered after second-lookup outage")
 	}
+}
+
+// catFeedBearerDirectoryPass serves the same stored 17 feed through the real
+// bearer.Postgres directory, a real ServeMux and the real CatalogOwner load, in
+// both formats. Only this setup writes SQL; the synthetic key is never stored.
+// Failures print fixed step names only. Synthetic fixture check only.
+func catFeedBearerDirectoryPass(t *testing.T, ctx context.Context, l *pgLab, m *managedJourney, fa *catFeedAuth,
+	mk func(delivery.Authenticator, bool) http.Handler, body func(bool) string, objects *int, post *func(context.Context)) {
+	t.Helper()
+	const seg, probe, other, next = "synthetic-directory-disposable-0001", "synthetic-directory-monitor-0001",
+		"synthetic-directory-absent-0001", "synthetic-directory-next-0002"
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(0x61 + i)
+	}
+	derive := func(s string) bearer.Digest {
+		t.Helper()
+		d, err := bearer.Derive(key, s)
+		pgMust(t, err, "derive digest")
+		return d
+	}
+	want, wantNext := derive(seg), derive(next)
+	c := *m.x.j.authority.Caller
+	exec := func(step, q string, args ...any) {
+		t.Helper()
+		res, err := l.db.ExecContext(ctx, q, args...)
+		pgMust(t, err, step)
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			t.Fatal("expected exactly one affected row: " + step)
+		}
+	}
+	ins := func(step string, d bearer.Digest, acct, sub, rev string, revoked bool) {
+		t.Helper()
+		exec(step, `INSERT INTO fleet_feed.bearer_credential (digest, account_id, subscription_id, bearer_revision, revoked)
+VALUES ($1, $2, $3, $4, $5)`, d[:], acct, sub, rev, revoked)
+	}
+	revoke := func(step string, d bearer.Digest) {
+		t.Helper()
+		exec(step, `UPDATE fleet_feed.bearer_credential SET revoked = true WHERE digest = $1 AND NOT revoked`, d[:])
+	}
+
+	lk := bearer.Postgres(l.db)
+	calls := 0
+	counted := func(c context.Context, d bearer.Digest) (bearer.Record, bool, error) {
+		calls++
+		return lk(c, d)
+	}
+	auth, err := bearer.New(key, probe, counted)
+	pgMust(t, err, "bearer new")
+	leaks := []string{seg, probe, other, next, hex.EncodeToString(key), hex.EncodeToString(want[:]), string(want[:]), "synthetic-directory"}
+
+	var muxes [2]*http.ServeMux
+	for i, b64 := range []bool{false, true} {
+		muxes[i] = http.NewServeMux()
+		muxes[i].Handle("GET /sub/{subid}", mk(auth, b64))
+	}
+	get := func(i int, id string) *httptest.ResponseRecorder {
+		m.authPaths, l.loads, l.probes, *objects, calls = nil, 0, nil, 0, 0
+		rctx, rcancel := context.WithTimeout(ctx, 20*time.Second)
+		defer rcancel()
+		req := httptest.NewRequestWithContext(rctx, http.MethodGet, "/sub/"+id, nil)
+		rec := httptest.NewRecorder()
+		muxes[i].ServeHTTP(rec, req)
+		return rec
+	}
+	safe := func(rec *httptest.ResponseRecorder, step string) {
+		t.Helper()
+		all := rec.Body.String()
+		for k, v := range rec.Header() {
+			all += k + strings.Join(v, "")
+		}
+		for _, s := range leaks {
+			if strings.Contains(all, s) {
+				t.Fatal("a directory value reached a response: " + step)
+			}
+		}
+		// Protected synthetic values (the client links) are legitimate in a plain
+		// success body; they must never appear in any denial.
+		if rec.Result().StatusCode != http.StatusOK {
+			noProtectedIn(t, rec)
+		}
+		l.noStoredIn(t, rec)
+	}
+	// refuse: the fixed 401; lookups and loads are exact, an object is read only
+	// when a load ran.
+	refuse := func(step string, i int, id string, lookups, loads int) {
+		t.Helper()
+		before := fa.n()
+		rec := get(i, id)
+		r := rec.Result()
+		if r.StatusCode != http.StatusUnauthorized || rec.Body.String() != `{"code":"UNAUTHENTICATED","message":"Access denied","retryable":false}` ||
+			len(r.Header.Values("Subscription-Userinfo")) != 0 || r.Header.Get("Content-Type") != "application/json" ||
+			r.Header.Get("Cache-Control") != "no-store, private" || len(r.Header) != 2 || strings.Contains(rec.Body.String(), "vless://") {
+			t.Fatalf("expected the fixed 401: %s (status %d)", step, r.StatusCode)
+		}
+		safe(rec, step)
+		if calls != lookups || l.loads != loads || *objects != loads || fa.n()-before != loads {
+			t.Fatal("unexpected lookup, load or object count: " + step)
+		}
+	}
+	ok := func(step string, i int) {
+		t.Helper()
+		before := fa.n()
+		rec := get(i, seg)
+		wantFinite(t, rec, body(i == 1))
+		safe(rec, step)
+		if l.loads != 1 || calls != 2 || *objects != 1 || fa.n()-before != 1 {
+			t.Fatal("expected one load, two lookups and one object read: " + step)
+		}
+		l.wantProbes(t, true)
+	}
+	look := func(step string, d bearer.Digest, acct, sub, rev string, cur bool) {
+		t.Helper()
+		rec, found, err := lk(ctx, d)
+		if err != nil || !found || rec.Digest != d || rec.AccountID != acct || rec.SubscriptionID != sub ||
+			rec.BearerRevision != rev || rec.Current != cur {
+			t.Fatal("unexpected directory record: " + step)
+		}
+	}
+	untrusted := func(step string, d bearer.Digest) {
+		t.Helper()
+		rec, found, err := lk(ctx, d)
+		if !errors.Is(err, feed.ErrUntrustedSnapshot) || found || rec != (bearer.Record{}) {
+			t.Fatal("expected an untrusted directory refusal: " + step)
+		}
+	}
+
+	// 1. Unknown: clean miss and the fixed 401 in both formats, before any load.
+	if rec, found, err := lk(ctx, want); err != nil || found || rec != (bearer.Record{}) {
+		t.Fatal("expected a clean directory miss before insert")
+	}
+	for i := range muxes {
+		refuse("unknown before insert", i, seg, 1, 0)
+	}
+
+	// 2. Insert the real identity (committed, autocommit); one pool connection is
+	// held while a read goes through the pool, so it must use a different
+	// connection (pool max 2). A clean miss still holds for another digest.
+	ins("insert real credential", want, c.AccountID, c.SubscriptionID, c.BearerRevision, false)
+	conn, err := l.db.Conn(ctx)
+	pgMust(t, err, "hold pool connection")
+	var seen int
+	err = l.db.QueryRowContext(ctx, `SELECT count(*) FROM fleet_feed.bearer_credential WHERE digest = $1`, want[:]).Scan(&seen)
+	_ = conn.Close()
+	pgMust(t, err, "read through another pool connection")
+	if seen != 1 {
+		t.Fatal("the inserted credential is not visible through another pool connection")
+	}
+	if rec, found, err := lk(ctx, derive(other)); err != nil || found || rec != (bearer.Record{}) {
+		t.Fatal("expected a clean directory miss after insert")
+	}
+	look("real credential", want, c.AccountID, c.SubscriptionID, c.BearerRevision, true)
+
+	// 3. Both formats succeed; changed input is refused before any load.
+	for i := range muxes {
+		ok("success", i)
+		refuse("absent digest", i, other, 1, 0)
+		refuse("changed input", i, seg+"x", 1, 0)
+		refuse("technical probe", i, probe, 0, 0)
+	}
+
+	// 4. A separate writer revokes after the load and before the second
+	// authentication in one format; then both formats refuse before any load.
+	fired := false
+	*post = func(context.Context) {
+		fired = true
+		revoke("revoke between authentications", want)
+	}
+	refuse("revoked between authentications", 0, seg, 2, 1)
+	if !fired {
+		t.Fatal("the mid-read revocation did not run")
+	}
+	for i := range muxes {
+		refuse("revoked before load", i, seg, 1, 0)
+	}
+	look("revoked credential", want, c.AccountID, c.SubscriptionID, c.BearerRevision, false)
+
+	// 5. A higher generation after the revoke is current; the retired one cannot
+	// be revived or reappear.
+	hi := "1" + strings.Repeat("0", len(c.BearerRevision))
+	ins("insert next generation", wantNext, c.AccountID, c.SubscriptionID, hi, false)
+	look("next generation", wantNext, c.AccountID, c.SubscriptionID, hi, true)
+	look("retired generation", want, c.AccountID, c.SubscriptionID, c.BearerRevision, false)
+	if _, err := l.db.ExecContext(ctx, `UPDATE fleet_feed.bearer_credential SET revoked = false WHERE digest = $1`, want[:]); err == nil {
+		t.Fatal("a retired generation was revived")
+	}
+	look("retired generation after revive attempt", want, c.AccountID, c.SubscriptionID, c.BearerRevision, false)
+	look("next generation after revive attempt", wantNext, c.AccountID, c.SubscriptionID, hi, true)
+	for i := range muxes {
+		refuse("retired generation request", i, seg, 1, 0)
+	}
+
+	// 6. Generation order on separate disposable identities: an unrevoked lower
+	// generation is inactive once any higher one is stored, even a revoked one.
+	k := 0
+	ident := func() (string, string) {
+		k += 2
+		return fmt.Sprintf("00000000-0000-4000-8000-%012x", 0xb0000+k), fmt.Sprintf("00000000-0000-4000-8000-%012x", 0xb0000+k+1)
+	}
+	tag := 0
+	dig := func() bearer.Digest {
+		tag++
+		return derive(fmt.Sprintf("synthetic-directory-row-%04d", tag))
+	}
+	for i, p := range [][2]string{
+		{"5", "6"},
+		{"9", "10"},
+		{"9223372036854775808", "9223372036854775809"},
+		{"99999999999999999999999999", "100000000000000000000000000"},
+		{"18446744073709551615", "18446744073709551616"},
+	} {
+		a, s := ident()
+		lo, up := dig(), dig()
+		if i%2 == 0 {
+			ins("lower generation", lo, a, s, p[0], false)
+			ins("higher revoked generation", up, a, s, p[1], true)
+		} else {
+			ins("higher revoked generation", up, a, s, p[1], true)
+			ins("lower generation", lo, a, s, p[0], false)
+		}
+		look("lower inactive", lo, a, s, p[0], false)
+		look("higher revoked", up, a, s, p[1], false)
+
+		a, s = ident()
+		lo, up = dig(), dig()
+		ins("lower generation", lo, a, s, p[0], false)
+		revoke("revoke lower generation", lo)
+		ins("higher live generation", up, a, s, p[1], false)
+		look("higher current", up, a, s, p[1], true)
+		look("lower retired", lo, a, s, p[0], false)
+	}
+
+	// 7. Conflicting history fails closed for every row, revoked or not.
+	a1, s1 := ident()
+	a2, _ := ident()
+	d1, d2 := dig(), dig()
+	ins("same subscription first account", d1, a1, s1, "1", true)
+	ins("same subscription other account", d2, a2, s1, "2", false)
+	untrusted("same subscription on another account", d2)
+	untrusted("same subscription on another account, revoked row", d1)
+	a3, s3 := ident()
+	_, s4 := ident()
+	d3, d4 := dig(), dig()
+	ins("same account first subscription", d3, a3, s3, "1", true)
+	ins("same account other subscription", d4, a3, s4, "1", false)
+	untrusted("same account on another subscription", d4)
+	untrusted("same account on another subscription, revoked row", d3)
 }
 
 func TestCatalogFeed(t *testing.T) {
@@ -500,6 +748,30 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 			EncodeBase64: b64,
 		})
 	}, body, &objects)
+	var dirPost func(context.Context)
+	catFeedBearerDirectoryPass(t, ctx, l, m, fa, func(a delivery.Authenticator, b64 bool) http.Handler {
+		return handoff.NewManaged(handoff.ManagedConfig{
+			Authenticator: a,
+			Load: func(ctx context.Context, key delivery.ReadKey) (handoff.Records, error) {
+				l.loads++
+				recs, err := pgread.New(l.db, pgread.CatalogOwner(source, catStore, now), counted)(ctx, key)
+				// Controlled test writer: commits after the load, before the
+				// second authentication.
+				if p := dirPost; err == nil && p != nil {
+					dirPost = nil
+					p(ctx)
+				}
+				return recs, err
+			},
+			Query:        feed.Query{Representation: representation, Protocols: []string{"VLESS"}},
+			Now:          now,
+			EncodeBase64: b64,
+		})
+	}, body, &objects, &dirPost)
+	balance("after bearer directory", 17, 3)
+	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
+		t.Fatal("a published row changed after the bearer directory pass")
+	}
 	pinned("one free pool connection")
 
 	// A wrong target and a withdrawn authorization are both refused before any
