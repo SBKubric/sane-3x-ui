@@ -21,7 +21,7 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
 for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgread/store.go fleet/internal/feed/pgread/quota.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
-  fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go tests/fleet/descriptor_handoff/testdata/reopen_test.go tests/fleet/descriptor_handoff/testdata/finite_test.go \
+  fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go tests/fleet/descriptor_handoff/testdata/reopen_test.go tests/fleet/descriptor_handoff/testdata/finite_test.go tests/fleet/descriptor_handoff/testdata/catalog_test.go fleet/internal/control/catalog/store.go fleet/migrations/e02/0004_subscription_catalog.sql \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
   test -s "$root/$src" || { printf 'Missing input: %s\n' "$src" >&2; exit 2; }
@@ -42,7 +42,7 @@ mkdir -p "$module/internal/descriptorhandoff"
 cp "$root/fleet/go.mod" "$root/fleet/go.sum" "$module/"
 # Non-test production sources only (same set as run.sh, plus pgpublish, pgread, pgusage, pgstore and migrations).
 for pkg in fleet/internal/accounting fleet/internal/accounting/pgstore fleet/internal/feed/pgusage fleet/internal/feed fleet/internal/feed/delivery fleet/internal/feed/delivery/vlesslist \
-  fleet/internal/feed/handoff fleet/internal/feed/pgread fleet/internal/feed/pgpublish fleet/internal/control/profileack managed/profile fleet/migrations; do
+  fleet/internal/feed/handoff fleet/internal/feed/pgread fleet/internal/feed/pgpublish fleet/internal/control/profileack fleet/internal/control/catalog fleet/internal/control/operations managed/profile fleet/migrations; do
   dest=$scratch/${pkg}
   [[ $pkg == fleet/* ]] && dest=$module/${pkg#fleet/}
   mkdir -p "$dest"
@@ -56,10 +56,10 @@ for dir in e02 e07 e08; do
   mkdir "$module/migrations/$dir"
   cp "$root/fleet/migrations/$dir"/*.sql "$module/migrations/$dir/"
 done
-# Six base test files plus the PostgreSQL journey, accounting, reopen and finite cases, all in package descriptorhandoff_test.
+# Six base test files plus the PostgreSQL journey, accounting, reopen, finite and catalog cases, all in package descriptorhandoff_test.
 tests=("$here"/*_test.go)
 [[ ${#tests[@]} == 6 ]] || { printf '%s\n' 'Expected exactly six existing descriptor_handoff tests' >&2; exit 2; }
-cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$here/testdata/reopen_test.go" "$here/testdata/finite_test.go" "$module/internal/descriptorhandoff/"
+cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$here/testdata/reopen_test.go" "$here/testdata/finite_test.go" "$here/testdata/catalog_test.go" "$module/internal/descriptorhandoff/"
 
 cd "$module"
 go list -mod=readonly -m github.com/lib/pq >/dev/null
@@ -165,6 +165,9 @@ grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage/reporter_coverage " 
 run_case TestStoredFeedReopen
 run createdb fleet_finite_test
 run_case TestFiniteFeedDebit
+run createdb fleet_catalog_test
+run_case TestCatalogCreate
 test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,200,201,202,203,300,301}'
 test "$(run psql -X -w -At -d fleet_finite_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,200,201,202,203,300,301}'
+test "$(run psql -X -w -At -d fleet_catalog_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,200,201,202,203,300,301}'
 printf 'Ten migration entries verified in separate session\n'

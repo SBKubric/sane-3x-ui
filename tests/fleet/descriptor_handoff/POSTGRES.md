@@ -38,10 +38,11 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
 ## What it does
 
 1. Stages non-test sources of `internal/accounting`, `feed` (+`delivery`,
-   `vlesslist`, `handoff`, `pgpublish`, `pgread`), `control/profileack`, `managed/profile`
+   `vlesslist`, `handoff`, `pgpublish`, `pgread`), `control/profileack`, `control/catalog`,
+   `control/operations`, `managed/profile`
    and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
    `fleet` module with the original `go.mod`/`go.sum`.
-2. Copies the six base tests and the publication, usage, reopen and finite tests into
+2. Copies the six base tests and the publication, usage, reopen, finite and catalog tests into
    `internal/descriptorhandoff`.
 3. `go vet` with each tag set, then `go test -c -race` with both tags.
 4. Starts a pinned-image container (same lifecycle as `usage_handoff/run.sh`):
@@ -58,7 +59,12 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    `-test.timeout=120s` and an outer `timeout 180`.
 7. Creates a second empty database `fleet_finite_test` in the same container
    for `TestFiniteFeedDebit`, also under `env -i` and the same deadlines.
-   Requires `--- PASS`, rejects any SKIP, and queries both databases for
+   The `TestCatalogCreate` case runs in a third empty database `fleet_catalog_test`
+   with the same identity checks and deadlines. It exercises scoped create/replay,
+   two concurrent writers, suppressed inserts and a commit-time refusal. Real
+   grants and usage submissions are checked against the new subscription ID;
+   the authorizer is synthetic. No public endpoint or database role is enabled.
+   Requires `--- PASS`, rejects any SKIP, and queries all three databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,200,201,202,203,300,301}`.
 8. On every exit removes only the container whose id matches the saved cidfile

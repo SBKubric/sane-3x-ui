@@ -110,16 +110,21 @@ type pgLab struct {
 
 func newPGLab(t *testing.T, ctx context.Context) *pgLab {
 	t.Helper()
-	return freshPGLab(t, ctx, false)
+	return freshPGLab(t, ctx, "fleet_publication_test")
 }
 
 func newFiniteLab(t *testing.T, ctx context.Context) *pgLab {
 	t.Helper()
-	return freshPGLab(t, ctx, true)
+	return freshPGLab(t, ctx, "fleet_finite_test")
 }
 
-// Only the two fixed disposable databases created by postgres.sh are allowed.
-func freshPGLab(t *testing.T, ctx context.Context, finite bool) *pgLab {
+func newCatalogLab(t *testing.T, ctx context.Context) *pgLab {
+	t.Helper()
+	return freshPGLab(t, ctx, "fleet_catalog_test")
+}
+
+// Only the fixed disposable databases created by postgres.sh are allowed.
+func freshPGLab(t *testing.T, ctx context.Context, expectedDB string) *pgLab {
 	t.Helper()
 	if os.Getenv("FLEET_PUBLICATION_TEST_PG") != "yes" {
 		t.Fatal("isolated PG fixture required")
@@ -135,11 +140,12 @@ func freshPGLab(t *testing.T, ctx context.Context, finite bool) *pgLab {
 	if !pgBounded(ctx) {
 		t.Fatal("test context must be bounded")
 	}
-	dsn, expectedDB := pgPubDSN, "fleet_publication_test"
-	if finite {
-		expectedDB = "fleet_finite_test"
-		dsn = strings.Replace(pgPubDSN, "dbname=fleet_publication_test ", "dbname=fleet_finite_test ", 1)
+	switch expectedDB {
+	case "fleet_publication_test", "fleet_finite_test", "fleet_catalog_test":
+	default:
+		t.Fatal("unrecognized disposable database")
 	}
+	dsn := strings.Replace(pgPubDSN, "dbname=fleet_publication_test ", "dbname="+expectedDB+" ", 1)
 	db, err := sql.Open("postgres", dsn)
 	pgMust(t, err, "open")
 	t.Cleanup(func() { _ = db.Close() })
@@ -639,7 +645,7 @@ func (l *pgLab) noStoredIn(t *testing.T, rec *httptest.ResponseRecorder) {
 	for k, v := range rec.Header() {
 		all += k + strings.Join(v, "")
 	}
-	for _, s := range append(slices.Clone(l.secrets), pgPubAccount, pgPubSubscription, "fleet_feed", "fleet_publication_test", "fleet_finite_test", "/var/run") {
+	for _, s := range append(slices.Clone(l.secrets), pgPubAccount, pgPubSubscription, "fleet_feed", "fleet_publication_test", "fleet_finite_test", "fleet_catalog_test", "/var/run") {
 		if strings.Contains(all, s) {
 			t.Fatal("a stored or database value reached a failure response")
 		}
