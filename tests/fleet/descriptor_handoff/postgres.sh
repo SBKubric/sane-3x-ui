@@ -20,8 +20,8 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgread/store.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
-  fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go tests/fleet/descriptor_handoff/testdata/reopen_test.go \
+for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgread/store.go fleet/internal/feed/pgread/quota.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
+  fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go tests/fleet/descriptor_handoff/testdata/reopen_test.go tests/fleet/descriptor_handoff/testdata/finite_test.go \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
   test -s "$root/$src" || { printf 'Missing input: %s\n' "$src" >&2; exit 2; }
@@ -56,10 +56,10 @@ for dir in e02 e07 e08; do
   mkdir "$module/migrations/$dir"
   cp "$root/fleet/migrations/$dir"/*.sql "$module/migrations/$dir/"
 done
-# Six base test files plus the PostgreSQL journey, accounting and reopen cases, all in package descriptorhandoff_test.
+# Six base test files plus the PostgreSQL journey, accounting, reopen and finite cases, all in package descriptorhandoff_test.
 tests=("$here"/*_test.go)
 [[ ${#tests[@]} == 6 ]] || { printf '%s\n' 'Expected exactly six existing descriptor_handoff tests' >&2; exit 2; }
-cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$here/testdata/reopen_test.go" "$module/internal/descriptorhandoff/"
+cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$here/testdata/reopen_test.go" "$here/testdata/finite_test.go" "$module/internal/descriptorhandoff/"
 
 cd "$module"
 go list -mod=readonly -m github.com/lib/pq >/dev/null
@@ -163,5 +163,8 @@ grep -Eq "^[[:space:]]+--- PASS: ${named}/covered_feed/stored_feed " "$scratch/$
 grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage/reporter_coverage " "$scratch/${named}.log"
 # The first process has exited. No Go values or connections survive.
 run_case TestStoredFeedReopen
+run createdb fleet_finite_test
+run_case TestFiniteFeedDebit
 test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300,301}'
+test "$(run psql -X -w -At -d fleet_finite_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300,301}'
 printf 'Nine migration entries verified in separate session\n'

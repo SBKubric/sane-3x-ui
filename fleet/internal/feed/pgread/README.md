@@ -176,3 +176,20 @@ Only that matched proof goes to `CoveredOwner`, which still checks the clock,
 stale rosters and changed receipts are not) and coverage. There is no fallback
 or cached proof, and the owner still authenticates and revalidates rights.
 The reader never begins or ends a transaction.
+
+### Current ledger fence for stored publications
+
+`StoredOwner` also reads the E07 ledger in that same transaction. The current
+owner, receipt and ledger must agree on subscription and quota, and the ledger
+must match the confirmed epoch. A missing or inconsistent row fails closed.
+The reader needs SELECT on the ledger in addition to the usage and projection
+reads. No roles or grants are created here.
+
+Only committed spending counts toward exhaustion. A reservation, including
+quarantined bytes, is not a debit. When spending reaches a finite limit the
+reader adds `QUOTA_EXHAUSTED` to a copy of the owner's restrictions. It never
+removes restrictions or updates the stored header. With verified coverage,
+`feed.Project` denies that request (403); untrusted coverage still yields 503
+before object access. The 403 rule controls delivery, not object lookup or
+active data-plane connections. A subsequent read needs fresh owner information.
+This fence does not establish entitlement by itself.
