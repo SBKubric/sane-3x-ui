@@ -96,6 +96,12 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    header, a new handler and server against the same database, and denial of
    the original path after revocation. No host listener or public route is
    involved; this is not service-process or database restart evidence.
+   For these HTTPS reads the test seals a previously validated synthetic
+   publication, stores ciphertext in a disposable table and removes access
+   to the original in-memory provider. A separate codec opens the row in
+   the reader's transaction. Removing that row returns 503 in both formats;
+   restoring the ciphertext restores service. The test table is not a
+   production migration or a key management service.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,5,200,201,202,203,300,301,302}`.
