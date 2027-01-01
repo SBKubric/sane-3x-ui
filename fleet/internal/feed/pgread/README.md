@@ -193,3 +193,47 @@ removes restrictions or updates the stored header. With verified coverage,
 before object access. The 403 rule controls delivery, not object lookup or
 active data-plane connections. A subsequent read needs fresh owner information.
 This fence does not establish entitlement by itself.
+
+## Opt-in catalog restrictions (`catalog.go`)
+
+```go
+func CatalogOwner(source CurrentOwner, store *catalog.Store, now func() time.Time) OwnerReader
+```
+
+`CatalogOwner` is `StoredOwner`, unmodified, over a narrowing wrapper around
+`source`. Clock, exact stored pair, epoch, coverage, the final quota fence and
+error handling are `StoredOwner`'s. Existing `New`, `StoredOwner` and
+`feed.Project` are unchanged.
+
+The wrapper, in the caller's transaction:
+
+1. Resolves `source` once and copies the result (caller, receipt, entitlement,
+   reasons, expiry, profiles, bindings, reporters). It requires a current
+   caller and a receipt bound to the full account, subscription, bearer
+   revision and representation, and coverage for the same subscription, all
+   before any catalog lookup. The bearer is never used for catalog access.
+2. Calls `store.GetInTx` once with the same `tx` and the requested
+   subscription. Its authorizer must be a trusted server-side callback that
+   checks that subscription in a server-resolved scope (operator IDs, not the
+   account ID or the request body). The snapshot account, subscription and
+   epoch must equal the key and `coverage.Epoch`.
+3. If the snapshot is retired, disabled or revoked, the copied
+   `Entitlement.Enabled` is forced to `false`, even for an old revision.
+4. Otherwise the snapshot must match the owner's entitlement exactly:
+   subscription, quota, no pending duration, nullable expiry and the decimal
+   entitlement revision. A nonmatching active snapshot is untrusted (503). The
+   receipt and fences are never overwritten to make it match.
+
+It only narrows: independent disable reasons, expiry and restrictions are kept,
+and nothing is re-enabled. Enabled-false and exact expiry are enforced by
+`feed.Project` (403) against the matching owner and receipt, with no client
+metadata on refusal.
+
+Every nil dependency or failure is zero and exactly `feed.ErrUntrustedSnapshot`.
+
+Limits: the external resolver and authorizer are trusted and not verified here.
+There is no standalone or cached fallback, no bearer-to-catalog admin access,
+and catalog and public permissions are not mixed. The caller must never expose
+the `catalog.Store` publicly, and the transaction must be the
+`REPEATABLE READ READ ONLY` one `New` opens on the authorized database. No
+production acceptance is claimed.

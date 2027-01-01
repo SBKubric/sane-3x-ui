@@ -87,7 +87,12 @@ type jointHTTP struct {
 
 func newJointHTTP(t *testing.T) *jointHTTP {
 	t.Helper()
-	j := newJoint(t)
+	return newJointHTTPFor(t, newJoint(t))
+}
+
+// newJointHTTPFor wraps an already issued joint in the protected fixture stores.
+func newJointHTTPFor(t *testing.T, j *joint) *jointHTTP {
+	t.Helper()
 	caller := j.fixtures.Feed.Caller
 	key := delivery.ReadKey{AccountID: caller.AccountID, SubscriptionID: caller.SubscriptionID,
 		BearerRevision: caller.BearerRevision, Representation: representation}

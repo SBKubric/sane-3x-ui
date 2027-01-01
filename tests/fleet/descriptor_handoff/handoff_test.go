@@ -284,6 +284,7 @@ type joint struct {
 	agents      map[string]agent
 	authority   feed.Authority
 	snapshot    feed.Snapshot
+	wire        []byte // Publisher FeedSnapshot wire input for this joint (canonical unless a caller supplies its own).
 }
 
 type jointOptions struct {
@@ -297,17 +298,29 @@ func newJoint(t *testing.T) *joint {
 
 func newJointWith(t *testing.T, opts jointOptions) *joint {
 	t.Helper()
-	j := loadJoint(t)
+	return newJointFrom(t, opts, contract(t, "cf/scenarios.golden.json"), golden(t, "cf/wire.golden.json", "all-available"))
+}
+
+// newJointFrom runs the full existing issuance from the given scenario and
+// publisher wire bytes. The canonical wrappers pass the unmodified goldens.
+func newJointFrom(t *testing.T, opts jointOptions, scenario, wire []byte) *joint {
+	t.Helper()
+	j := loadJointFrom(t, scenario, wire)
 	decode(t, encode(t, j.issueAndBuildCandidate(t, opts)), &j.snapshot)
 	return j
 }
 
 func loadJoint(t *testing.T) *joint {
 	t.Helper()
+	return loadJointFrom(t, contract(t, "cf/scenarios.golden.json"), golden(t, "cf/wire.golden.json", "all-available"))
+}
+
+func loadJointFrom(t *testing.T, scenario, wire []byte) *joint {
+	t.Helper()
 	j := &joint{issued: make(map[string]profileack.IssuedOperation), assignments: make(map[string]profileack.Assignment),
-		agents: make(map[string]agent)}
+		agents: make(map[string]agent), wire: wire}
 	f := &j.fixtures
-	decode(t, contract(t, "cf/scenarios.golden.json"), f)
+	decode(t, scenario, f)
 	j.ct = negotiationFixtures(t, f.Ack.CTCase)
 	owner := f.Feed.Owner
 	owner.Representation = representation
@@ -329,7 +342,7 @@ func (j *joint) issueAndBuildCandidate(t *testing.T, opts jointOptions) map[stri
 	t.Helper()
 	f := &j.fixtures
 	negotiated := j.ct[f.Ack.CTCase]
-	publisher := object(t, golden(t, "cf/wire.golden.json", "all-available"))
+	publisher := object(t, j.wire)
 	var entries []map[string]json.RawMessage
 	decode(t, publisher["entries"], &entries)
 	var protectedEntries []map[string]json.RawMessage

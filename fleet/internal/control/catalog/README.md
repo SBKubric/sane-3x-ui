@@ -17,6 +17,13 @@ rows. No schema, HTTP or accounting changes.
   target, kind and result subscription. It returns current values even if the
   subscription is disabled, revoked, expired or exhausted. Foreign and missing are
   both `ErrNotFound`; an inconsistent ledger/epoch/quota is `ErrUnavailable`.
+- `GetInTx(ctx, tx, subscriptionID)` is `Get` on a caller-owned `*sql.Tx` (the caller
+  opens a REPEATABLE READ READ ONLY transaction on the authorized DB and never
+  exposes the Store to a public caller). The same single lookup and exact-scope
+  logic runs through `tx`; the pool is never queried. A nil store, db, tx or
+  context, a canceled context, a closed tx or any SQL error is `ErrUnavailable`
+  with a zero snapshot. `Authorize` runs exactly once per eligible call, before any
+  SQL, and the context is re-checked after it. No scope is inferred.
 - `Authorize` is called exactly once per live request with a non-nil db and valid
   input, before any SQL or replay. A missing callback, an error or a malformed scope
   is `ErrDenied`. Scope is never inferred or reused. Context is re-checked after it.

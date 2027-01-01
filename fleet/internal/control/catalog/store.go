@@ -109,6 +109,21 @@ func (s *Store) Get(ctx context.Context, subscriptionID string) (Snapshot, error
 	if !s.live(ctx) {
 		return Snapshot{}, ErrUnavailable
 	}
+	return s.lookup(ctx, s.db, subscriptionID)
+}
+
+// GetInTx is Get on a caller-owned transaction (intended REPEATABLE READ READ
+// ONLY on the authorized DB). A nil tx is ErrUnavailable before authorization;
+// otherwise the callback runs exactly once before any SQL, and the pool is
+// never queried. The caller keeps the Store and tx private.
+func (s *Store) GetInTx(ctx context.Context, tx *sql.Tx, subscriptionID string) (Snapshot, error) {
+	if !s.live(ctx) || tx == nil {
+		return Snapshot{}, ErrUnavailable
+	}
+	return s.lookup(ctx, tx, subscriptionID)
+}
+
+func (s *Store) lookup(ctx context.Context, q queryer, subscriptionID string) (Snapshot, error) {
 	if !uuidRE.MatchString(subscriptionID) {
 		return Snapshot{}, ErrInvalid
 	}
@@ -116,7 +131,7 @@ func (s *Store) Get(ctx context.Context, subscriptionID string) (Snapshot, error
 	if err != nil {
 		return Snapshot{}, err
 	}
-	w, err := readRow(ctx, s.db, `o.owner_id = $1 AND o.target_id = $2 AND o.kind = '`+kind+`' AND o.result_subscription_id = $3`,
+	w, err := readRow(ctx, q, `o.owner_id = $1 AND o.target_id = $2 AND o.kind = '`+kind+`' AND o.result_subscription_id = $3`,
 		scope.OwnerID, scope.TargetID, subscriptionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Snapshot{}, ErrNotFound
