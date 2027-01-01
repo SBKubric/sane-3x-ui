@@ -9,7 +9,7 @@ import (
 // RegisteredBootstrapSQL renders one PostgreSQL 17 transaction from RegisteredPlan.
 // It does not open a connection. Execute the whole script in a fresh session with
 // stop-on-error enabled, outside any existing transaction. Only reviewed,
-// transactional SQL for fleet_core, E07's 0200 through 0203 and E08's 0300 is supported.
+// transactional SQL for fleet_core, E07's 0200 through 0203 and E08's 0300 and 0301 is supported.
 func RegisteredBootstrapSQL() (string, error) {
 	plan, err := RegisteredPlan()
 	if err != nil {
@@ -25,14 +25,15 @@ func renderBootstrapSQL(plan []Migration) (string, error) {
 	}
 	versions := make([]string, 0, len(plan))
 	hasLedger, hasUsage, hasUnlimited := false, false, false
+	hasProjection := false
 	for _, m := range plan {
 		// Plan validates the owner/package/schema tuple. A reserved range alone
 		// does not opt an entire package into execution.
 		accounting := m.Schema == "fleet_accounting" && (m.Version == 200 ||
 			(m.Version == 201 && hasLedger) || (m.Version == 202 && hasLedger && hasUsage) ||
 			(m.Version == 203 && hasLedger && hasUsage && hasUnlimited))
-		// Only the exact E08 publication index is opted in; the rest of 300-399 is not.
-		publication := m.Schema == "fleet_feed" && m.Version == 300
+		// Usage evidence requires the publication index. Other E08 versions stay opt-in.
+		publication := m.Schema == "fleet_feed" && (m.Version == 300 || (m.Version == 301 && hasProjection))
 		if (m.Schema != "fleet_core" && !accounting && !publication) || validate(m) != nil {
 			return "", fmt.Errorf("migration %d is outside fleet_core and supported E07/E08 bootstrap order", m.Version)
 		}
@@ -43,6 +44,8 @@ func renderBootstrapSQL(plan []Migration) (string, error) {
 			hasUsage = true
 		case 202:
 			hasUnlimited = true
+		case 300:
+			hasProjection = true
 		}
 		versions = append(versions, fmt.Sprint(m.Version))
 	}

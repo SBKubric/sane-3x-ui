@@ -20,9 +20,10 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		{202, "e07/0202_unlimited_usage.sql"},
 		{203, "e07/0203_reconcile.sql"},
 		{300, "e08/0300_published_projection.sql"},
+		{301, "e08/0301_published_usage.sql"},
 	}
 	if len(plan) != len(want) {
-		t.Fatalf("got %d registrations; want %d including E08 0300", len(plan), len(want))
+		t.Fatalf("got %d registrations; want %d including E08 0300 and 0301", len(plan), len(want))
 	}
 	for i, entry := range want {
 		data, err := os.ReadFile(entry.path)
@@ -33,7 +34,7 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		if entry.version >= 200 {
 			expected = Migration{entry.version, "E07", "fleet/internal/accounting", "fleet_accounting", string(data)}
 		}
-		if entry.version == 300 {
+		if entry.version == 300 || entry.version == 301 {
 			expected = Migration{entry.version, "E08", "fleet/internal/feed", "fleet_feed", string(data)}
 		}
 		if plan[i] != expected {
@@ -171,18 +172,32 @@ func TestBootstrapPublicationOptIn(t *testing.T) {
 			t.Fatalf("expected E08 0300 exactly once: %v", err)
 		}
 	})
-	next, foreign, wrongPackage := feed, feed, feed
-	next.Version, next.SQL = 301, "SELECT 301;"
+	usage, foreign, wrongPackage := feed, feed, feed
+	usage.Version, usage.SQL = 301, "SELECT 301;"
+	t.Run("exact 0300 then 0301", func(t *testing.T) {
+		sql, err := renderBootstrapSQL([]Migration{core, feed, usage})
+		if err != nil || strings.Count(sql, usage.SQL) != 1 || strings.Index(sql, feed.SQL) < 0 || strings.Index(sql, usage.SQL) <= strings.Index(sql, feed.SQL) {
+			t.Fatalf("expected E08 0301 exactly once after 0300: %v", err)
+		}
+	})
+	next, wrongUsageOwner, wrongUsagePackage := usage, usage, usage
+	next.Version, next.SQL = 302, "SELECT 302;"
 	foreign.Owner = "E02"
 	wrongPackage.Package = "fleet/internal/control"
+	wrongUsageOwner.Owner = "E02"
+	wrongUsagePackage.Package = "fleet/internal/control"
 	for _, tc := range []struct {
 		name string
 		plan []Migration
 	}{
-		{"unregistered 0301", []Migration{core, feed, next}},
-		{"only 0301", []Migration{core, next}},
+		{"unregistered 0302", []Migration{core, feed, usage, next}},
+		{"0302 without 0301", []Migration{core, feed, next}},
+		{"only 0301", []Migration{core, usage}},
+		{"0301 without 0300", []Migration{core, usage, next}},
 		{"wrong owner", []Migration{core, foreign}},
 		{"wrong package", []Migration{core, wrongPackage}},
+		{"wrong 0301 owner", []Migration{core, feed, wrongUsageOwner}},
+		{"wrong 0301 package", []Migration{core, feed, wrongUsagePackage}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if sql, err := renderBootstrapSQL(tc.plan); sql != "" || err == nil || !strings.Contains(err.Error(), "outside fleet_core") {
