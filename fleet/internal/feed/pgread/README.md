@@ -327,6 +327,33 @@ library generates the nonce). No key service, schema, grant or route is added.
 - All failures are zero output and exactly `feed.ErrUntrustedSnapshot`, with no
   ciphertext, key or input in errors; nothing is logged.
 
+### Durable sealed storage (`sealed_store.go`, migration 0303)
+
+```go
+func (*ObjectCodec) RecordSealed(ctx context.Context, db *sql.DB, p UsageProof, view handoff.OwnerView, obj Protected) error
+func (*ObjectCodec) StoredObject() ObjectReader
+```
+
+`RecordSealed` runs the `RecordUsage` transaction (shared internal body, via a
+post-fetch hook; `RecordUsage` is unchanged) and, only when that call freshly
+inserts the projection and usage, inserts the ciphertext into
+`fleet_feed.published_sealed` (exactly one row, no upsert). Before any database
+access it requires a valid codec, context, db, proof and roster,
+`p.key == obj.Publication.Key`, a non-nil view receipt equal to the proof's,
+and a successful `Seal`; the ref comes only from `obj.Ref`. For a fresh insert
+and for a replay, before commit the stored ciphertext is read back inside the
+same transaction via `StoredObject` and the decrypted value must be deeply equal
+to `obj`. Fresh random ciphertext is never compared, so an exact repeat succeeds
+with the original ciphertext unchanged; different keys or content fail without
+mutation. A legacy pair with no sealed row is never retrofitted: publish fresh.
+Every failure rolls back and is exactly `feed.ErrUntrustedSnapshot`.
+
+`StoredObject` selects only `sealed` through the supplied transaction, joining
+projection, usage and sealed rows on `protected_ref` with all seven coordinates
+bound; it requires one column, one row of `[]byte` (no coercion) within the
+size bound, checks iteration and close errors, and never commits. The reference
+alone authorizes nothing. No grants or key custody are added here.
+
 Limits: AEAD proves only that a keyholder sealed this payload for these
 coordinates. It is not fresh authority and not per-entry provenance, and it does
 not protect against an authorized keyholder. Provider pinning: the same ref must

@@ -60,13 +60,18 @@ WHERE p.account_id = $1 AND p.subscription_id = $2 AND p.bearer_revision = $3 AN
 // Every failure, including an ambiguous commit, is exactly
 // feed.ErrUntrustedSnapshot with no cause and no logging.
 func RecordUsage(ctx context.Context, db *sql.DB, p UsageProof, ref string) error {
-	if recordUsage(ctx, db, p, ref) != nil {
+	if recordUsage(ctx, db, p, ref, nil) != nil {
 		return feed.ErrUntrustedSnapshot
 	}
 	return nil
 }
 
-func recordUsage(ctx context.Context, db *sql.DB, p UsageProof, ref string) error {
+// postFetch runs in the recording transaction after the pair was inserted (when
+// fresh) and cross-checked, immediately before commit. It must not commit or
+// roll back; any error rolls the whole transaction back.
+type postFetch func(ctx context.Context, tx *sql.Tx, fresh bool) error
+
+func recordUsage(ctx context.Context, db *sql.DB, p UsageProof, ref string, hook postFetch) error {
 	if ctx == nil || db == nil || ctx.Err() != nil || !validUUID(ref) {
 		return fail
 	}
@@ -91,6 +96,7 @@ func recordUsage(ctx context.Context, db *sql.DB, p UsageProof, ref string) erro
 	if !ok || n > 1 {
 		return fail
 	}
+	fresh := n == 1
 	if n == 1 { // only the inserter of the projection may write usage
 		res, err = tx.ExecContext(ctx, insertUsageSQL, ref, want.epoch, want.watermark,
 			want.quota.arg(), want.pending.arg(), want.asOf, want.validUntil, want.expires.arg(),
@@ -101,6 +107,9 @@ func recordUsage(ctx context.Context, db *sql.DB, p UsageProof, ref string) erro
 	}
 	got, stored, err := fetch(ctx, tx, p.key, ref)
 	if err != nil || got.ref != ref || got.row != want || !sameRoster(p.reporters, stored) {
+		return fail
+	}
+	if hook != nil && hook(ctx, tx, fresh) != nil {
 		return fail
 	}
 	if ctx.Err() != nil || tx.Commit() != nil || ctx.Err() != nil {

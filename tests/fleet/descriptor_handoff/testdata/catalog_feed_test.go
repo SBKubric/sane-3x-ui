@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -508,8 +509,10 @@ VALUES ($1, $2, $3, $4, $5)`, d[:], acct, sub, rev, revoked)
 	untrusted("same account on another subscription, revoked row", d3)
 }
 
-// catSealedStore lets the TLS helper remove and restore the one sealed row in
-// the disposable test table, and lists values that must never reach a failure.
+// catSealedStore lets the TLS helper simulate and undo a storage miss on the
+// real published_sealed table (committed rename to a parked name plus an empty
+// stand-in, disposable test database only; never trigger changes or history
+// edits), and lists values that must never reach a failure.
 type catSealedStore struct {
 	leaks         []string
 	drop, restore func()
@@ -677,18 +680,20 @@ func catFeedEndpointTLS(t *testing.T, ctx context.Context, l *pgLab, fa *catFeed
 		for k, v := range h {
 			all += k + strings.Join(v, "")
 		}
-		for _, s := range leaks {
+		for _, s := range append([]string{clientA, clientB}, leaks...) {
 			if strings.Contains(all, s) {
-				t.Fatal("a stored or bearer value reached a storage-miss response")
+				t.Fatal("a stored, protected or bearer value reached a storage-miss response")
 			}
 		}
 		sample("storage miss", before, 1, 1, 1)
 		locked(func() { l.wantProbes(t, true) })
 		st.restore()
 		before = fa.n()
-		code, b, _ = fetch("storage restored", "/sub/"+catDirSeg, nil)
-		if code != http.StatusOK || b != body(b64) {
-			t.Fatalf("expected the exact list after the sealed row was restored (status %d)", code)
+		code, b, h = fetch("storage restored", "/sub/"+catDirSeg, nil)
+		if code != http.StatusOK || b != body(b64) || !slices.Equal(h.Values("Subscription-Userinfo"), []string{finiteHeader}) ||
+			h.Get("Content-Type") != "text/plain; charset=utf-8" || h.Get("Cache-Control") != "no-store, private" ||
+			h.Get("Vary") != "User-Agent" {
+			t.Fatalf("expected the exact list and header after the sealed storage was restored (status %d)", code)
 		}
 		sample("storage restored", before, 1, 1, 1)
 		locked(func() { l.wantProbes(t, true) })
@@ -843,7 +848,183 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 	proof, err := pgread.ConfirmUsage(ctx, tx, pk, &rc, cover())
 	_ = tx.Rollback()
 	pgMust(t, err, "confirm usage")
-	pgMust(t, pgread.RecordUsage(ctx, l.db, proof, ref), "record usage")
+
+	// Sealed preparation, before anything is recorded: the current owner and the
+	// earlier object provider run in one disposable read transaction, and the
+	// dedicated synthetic sealing keys are distinct from every bearer key. The
+	// proof and the independent owner carry the same receipt.
+	sealKey := make([]byte, 32)
+	wrongKey := make([]byte, 32)
+	for i := range sealKey {
+		sealKey[i], wrongKey[i] = byte(0xc0+i), byte(0xe0+i)
+	}
+	sealer, err := pgread.NewObjectCodec(sealKey)
+	pgMust(t, err, "new sealing codec")
+	wrongSealer, err := pgread.NewObjectCodec(wrongKey)
+	pgMust(t, err, "new wrong codec")
+	ptx, err := l.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	pgMust(t, err, "begin preparation transaction")
+	prepView, prepErr := l.owner(m)(ctx, ptx, pk.Scope)
+	var prepObj pgread.Protected
+	if prepErr == nil {
+		prepObj, prepErr = l.object(m)(ctx, ptx, pk, ref)
+	}
+	_ = ptx.Rollback()
+	pgMust(t, prepErr, "prepare sealed inputs")
+	l.probes = nil
+	if prepObj.Ref != ref {
+		t.Fatal("fixture step failed: prepared reference")
+	}
+
+	// poolCounts reads the three stored counts through the pool; it is only a
+	// pool check, not proof of a separate session.
+	poolCounts := func() (n [3]int) {
+		t.Helper()
+		conn, err := l.db.Conn(ctx)
+		pgMust(t, err, "fresh session")
+		defer func() { _ = conn.Close() }()
+		pgMust(t, conn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM fleet_feed.published_projection),
+(SELECT count(*) FROM fleet_feed.published_usage), (SELECT count(*) FROM fleet_feed.published_sealed)`).
+			Scan(&n[0], &n[1], &n[2]), "stored counts")
+		return n
+	}
+	poolReadSealed := func() []byte {
+		t.Helper()
+		var b []byte
+		err := l.db.QueryRowContext(ctx, `SELECT sealed FROM fleet_feed.published_sealed WHERE protected_ref = $1`, ref).Scan(&b)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		pgMust(t, err, "read stored ciphertext")
+		return slices.Clone(b)
+	}
+	setup := func(step, q string) {
+		t.Helper()
+		_, err := l.db.ExecContext(ctx, q)
+		pgMust(t, err, step)
+	}
+	hits := func() int64 {
+		t.Helper()
+		var last int64
+		var called bool
+		pgMust(t, l.db.QueryRowContext(ctx, `SELECT last_value, is_called FROM public.fleet_sealed_probe_hits`).Scan(&last, &called), "trigger hits")
+		if !called {
+			return 0
+		}
+		return last
+	}
+	refused := func(step string, c *pgread.ObjectCodec, wantHits int64) {
+		t.Helper()
+		if err := c.RecordSealed(ctx, l.db, proof, prepView, prepObj); err != feed.ErrUntrustedSnapshot {
+			t.Fatal("expected the fixed refusal: " + step)
+		}
+		if hits() != wantHits {
+			t.Fatal("the insert was not reached exactly once: " + step)
+		}
+		if poolCounts() != [3]int{0, 0, 0} {
+			t.Fatal("a failed record left a row: " + step)
+		}
+		balance("after "+step, 17, 3)
+	}
+
+	// Disposable BEFORE INSERT triggers on the real table (dropped, never
+	// disabled): one suppresses the sealed row, one substitutes invalid bytes.
+	// Each must roll back the projection and usage as well.
+	setup("probe sequence", `CREATE SEQUENCE public.fleet_sealed_probe_hits`)
+	setup("probe suppress", `CREATE FUNCTION public.fleet_sealed_probe_suppress() RETURNS trigger LANGUAGE plpgsql AS
+$$ BEGIN PERFORM nextval('public.fleet_sealed_probe_hits'); RETURN NULL; END $$`)
+	setup("probe swap", `CREATE FUNCTION public.fleet_sealed_probe_swap() RETURNS trigger LANGUAGE plpgsql AS
+$$ BEGIN PERFORM nextval('public.fleet_sealed_probe_hits'); NEW.sealed := decode(repeat('01', 64), 'hex'); RETURN NEW; END $$`)
+	setup("suppress trigger", `CREATE TRIGGER fleet_sealed_probe BEFORE INSERT ON fleet_feed.published_sealed
+FOR EACH ROW EXECUTE FUNCTION public.fleet_sealed_probe_suppress()`)
+	refused("suppressed sealed row", sealer, 1)
+	setup("drop suppress trigger", `DROP TRIGGER fleet_sealed_probe ON fleet_feed.published_sealed`)
+	setup("swap trigger", `CREATE TRIGGER fleet_sealed_probe BEFORE INSERT ON fleet_feed.published_sealed
+FOR EACH ROW EXECUTE FUNCTION public.fleet_sealed_probe_swap()`)
+	refused("substituted sealed row", sealer, 2)
+	setup("drop swap trigger", `DROP TRIGGER fleet_sealed_probe ON fleet_feed.published_sealed`)
+
+	// Clean retry records exactly one of each.
+	// A caller connection is reserved first (2 pool slots: this one and the
+	// writer's transaction), and the post-write counts and ciphertext are read
+	// through it, then it is closed before any further helper runs.
+	reserved, err := l.db.Conn(ctx)
+	pgMust(t, err, "reserve caller connection")
+	recErr := sealer.RecordSealed(ctx, l.db, proof, prepView, prepObj)
+	var got [3]int
+	var sealed []byte
+	var readErr error
+	if recErr == nil {
+		readErr = reserved.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM fleet_feed.published_projection),
+(SELECT count(*) FROM fleet_feed.published_usage), (SELECT count(*) FROM fleet_feed.published_sealed)`).
+			Scan(&got[0], &got[1], &got[2])
+		if readErr == nil {
+			var b []byte
+			readErr = reserved.QueryRowContext(ctx, `SELECT sealed FROM fleet_feed.published_sealed WHERE protected_ref = $1`, ref).Scan(&b)
+			sealed = slices.Clone(b)
+		}
+	}
+	// Real StoredObject check: a bounded read-only repeatable-read transaction
+	// on the only other pool connection (max 2) while the reserved one is held;
+	// the result must equal the prepared value exactly. The transaction is
+	// closed before anything else runs.
+	var verifyErr error
+	var verified pgread.Protected
+	if recErr == nil && readErr == nil {
+		func() {
+			vctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			vtx, err := l.db.BeginTx(vctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+			if err != nil {
+				verifyErr = err
+				return
+			}
+			verified, verifyErr = sealer.StoredObject()(vctx, vtx, pk, ref)
+			if err := vtx.Rollback(); verifyErr == nil && err != nil {
+				verifyErr = err
+			}
+		}()
+	}
+	pgMust(t, reserved.Close(), "close reserved connection")
+	pgMust(t, recErr, "record sealed")
+	pgMust(t, verifyErr, "verify stored object")
+	if !reflect.DeepEqual(verified, prepObj) {
+		t.Fatal("stored object differs from the prepared value")
+	}
+	pgMust(t, readErr, "read through reserved connection")
+	if got != [3]int{1, 1, 1} {
+		t.Fatal("expected exactly one projection, usage and sealed row")
+	}
+	if len(sealed) <= 28 {
+		t.Fatal("unexpected stored ciphertext size")
+	}
+	// Exact replay keeps the original ciphertext; the legacy writer still replays;
+	// the wrong dedicated key fails without mutation.
+	// A counting BEFORE INSERT trigger (existing nontransactional probe sequence,
+	// returns NEW) is placed after the fresh success and covers both attempts:
+	// neither may try to insert a sealed row.
+	setup("count function", `CREATE FUNCTION public.fleet_sealed_probe_count() RETURNS trigger LANGUAGE plpgsql AS
+$$ BEGIN PERFORM nextval('public.fleet_sealed_probe_hits'); RETURN NEW; END $$`)
+	setup("count trigger", `CREATE TRIGGER fleet_sealed_probe BEFORE INSERT ON fleet_feed.published_sealed
+FOR EACH ROW EXECUTE FUNCTION public.fleet_sealed_probe_count()`)
+	hitsBefore := hits()
+	pgMust(t, sealer.RecordSealed(ctx, l.db, proof, prepView, prepObj), "replay sealed")
+	pgMust(t, pgread.RecordUsage(ctx, l.db, proof, ref), "legacy replay")
+	if err := wrongSealer.RecordSealed(ctx, l.db, proof, prepView, prepObj); err != feed.ErrUntrustedSnapshot {
+		t.Fatal("expected the fixed refusal for the wrong key")
+	}
+	if hits() != hitsBefore {
+		t.Fatal("a replay or wrong-key attempt tried to insert sealed content")
+	}
+	if poolCounts() != [3]int{1, 1, 1} || !slices.Equal(poolReadSealed(), sealed) {
+		t.Fatal("a replay or wrong-key attempt changed storage")
+	}
+	balance("after sealed record", 17, 3)
+	setup("drop count trigger", `DROP TRIGGER fleet_sealed_probe ON fleet_feed.published_sealed`)
+	setup("drop probe functions", `DROP FUNCTION public.fleet_sealed_probe_count(); DROP FUNCTION public.fleet_sealed_probe_suppress(); DROP FUNCTION public.fleet_sealed_probe_swap();
+DROP SEQUENCE public.fleet_sealed_probe_hits`)
+	l.secrets = append(l.secrets, hex.EncodeToString(sealKey), hex.EncodeToString(wrongKey), hex.EncodeToString(sealed),
+		base64.StdEncoding.EncodeToString(sealed))
 	storedBefore := slices.Clone(l.stored(t, pk))
 	if len(storedBefore) != 7 || l.count(t) != 1 || l.usageRows(t) != 1 {
 		t.Fatal("expected exactly the one recorded publication")
@@ -975,75 +1156,65 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 
 	served("at 17")
 
-	// Sealed storage for the TLS passes. Preparation only: the current owner and
-	// the old object provider run in one disposable read transaction; the codec
-	// seals the bound pgread.Protected under a dedicated synthetic key that is
-	// distinct from every bearer key. Ciphertext goes only into a disposable test
-	// table through parameterized SQL.
-	const sealTable = "fleet_sealed_object_test"
-	sealKey := make([]byte, 32)
-	for i := range sealKey {
-		sealKey[i] = byte(0xc0 + i)
-	}
-	sealer, err := pgread.NewObjectCodec(sealKey)
-	pgMust(t, err, "new sealing codec")
-	ptx, err := l.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	pgMust(t, err, "begin preparation transaction")
-	prepView, prepErr := l.owner(m)(ctx, ptx, pk.Scope)
-	var prepObj pgread.Protected
-	if prepErr == nil {
-		prepObj, prepErr = protected(ctx, ptx, pk, ref)
-	}
-	_ = ptx.Rollback()
-	pgMust(t, prepErr, "prepare sealed inputs")
-	if prepObj.Ref != ref {
-		t.Fatal("fixture step failed: prepared reference")
-	}
-	sealed, err := sealer.Seal(prepView, prepObj)
-	pgMust(t, err, "seal fixture object")
-	l.probes = nil
-	_, err = l.db.ExecContext(ctx, `CREATE TABLE `+sealTable+` (account_id text, subscription_id text, bearer_revision text,
-representation text, revision text, object_id text, protected_ref text, sealed bytea NOT NULL,
-PRIMARY KEY (account_id, subscription_id, bearer_revision, representation, revision, object_id))`)
-	pgMust(t, err, "create sealed table")
-	t.Cleanup(func() { _, _ = l.db.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS `+sealTable) })
-	putSealed := func() {
-		t.Helper()
-		exec("store sealed object", `INSERT INTO `+sealTable+` VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			pk.Scope.AccountID, pk.Scope.SubscriptionID, pk.Scope.BearerRevision, pk.Scope.Representation,
-			pk.Revision, pk.ObjectID, ref, sealed)
-	}
-	putSealed()
-	l.secrets = append(l.secrets, sealTable, hex.EncodeToString(sealKey), hex.EncodeToString(sealed),
-		base64.StdEncoding.EncodeToString(sealed))
-
-	// A separate codec instance reopens the ciphertext through the supplied
-	// transaction; the counted source is exactly one object read per lookup.
+	// Sealed storage for the TLS passes: the ciphertext recorded above by
+	// RecordSealed is reopened by a separate codec through StoredObject on the
+	// supplied transaction; one probe and one count per object lookup.
 	opener, err := pgread.NewObjectCodec(sealKey)
 	pgMust(t, err, "new opening codec")
-	sealedObject := opener.Reader(func(c context.Context, tx *sql.Tx, k handoff.PublicationKey, r string) ([]byte, error) {
+	storedObject := opener.StoredObject()
+	sealedObject := func(c context.Context, tx *sql.Tx, k handoff.PublicationKey, r string) (pgread.Protected, error) {
 		objects++
 		if err := l.probe(c, tx, "object"); err != nil {
-			return nil, err
+			return pgread.Protected{}, err
 		}
-		var b []byte
-		err := tx.QueryRowContext(c, `SELECT sealed FROM `+sealTable+` WHERE account_id = $1 AND subscription_id = $2
-AND bearer_revision = $3 AND representation = $4 AND revision = $5 AND object_id = $6 AND protected_ref = $7`,
-			k.Scope.AccountID, k.Scope.SubscriptionID, k.Scope.BearerRevision, k.Scope.Representation,
-			k.Revision, k.ObjectID, r).Scan(&b)
-		if err != nil {
-			return nil, errPGFixture
-		}
-		return b, nil
-	})
+		return storedObject(c, tx, k, r)
+	}
+	// A storage miss is a committed rename of the real table to a parked name
+	// plus an empty stand-in (plain LIKE); restore proves the stand-in is still
+	// empty, drops only it and renames the original back. No trigger is ever
+	// disabled and no stored row is modified.
 	sst := &catSealedStore{
-		leaks: []string{sealTable, hex.EncodeToString(sealKey), hex.EncodeToString(sealed),
+		leaks: []string{hex.EncodeToString(sealKey), hex.EncodeToString(sealed),
 			base64.StdEncoding.EncodeToString(sealed), ref, catFeedObject},
 		drop: func() {
 			t.Helper()
-			exec("remove sealed object", `DELETE FROM `+sealTable+` WHERE object_id = $1`, pk.ObjectID)
+			tx, err := l.db.BeginTx(ctx, nil)
+			pgMust(t, err, "begin park")
+			defer func() { _ = tx.Rollback() }()
+			for _, q := range []string{`ALTER TABLE fleet_feed.published_sealed RENAME TO published_sealed_parked`,
+				`CREATE TABLE fleet_feed.published_sealed (LIKE fleet_feed.published_sealed_parked)`} {
+				_, err := tx.ExecContext(ctx, q)
+				pgMust(t, err, "park sealed storage")
+			}
+			pgMust(t, tx.Commit(), "commit park")
+			// The committed empty stand-in cannot retrofit the legacy pair: the
+			// same identity and proof are refused and the stand-in stays empty.
+			if err := sealer.RecordSealed(ctx, l.db, proof, prepView, prepObj); err != feed.ErrUntrustedSnapshot {
+				t.Fatal("expected the fixed refusal for a missing sealed row on an existing pair")
+			}
+			var standIn int
+			pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM fleet_feed.published_sealed`).Scan(&standIn), "count stand-in after refusal")
+			if standIn != 0 {
+				t.Fatal("a missing sealed row was retrofitted")
+			}
 		},
-		restore: putSealed,
+		restore: func() {
+			t.Helper()
+			tx, err := l.db.BeginTx(ctx, nil)
+			pgMust(t, err, "begin restore")
+			defer func() { _ = tx.Rollback() }()
+			var n int
+			pgMust(t, tx.QueryRowContext(ctx, `SELECT count(*) FROM fleet_feed.published_sealed`).Scan(&n), "count stand-in")
+			if n != 0 {
+				t.Fatal("the stand-in is not empty")
+			}
+			for _, q := range []string{`DROP TABLE fleet_feed.published_sealed`,
+				`ALTER TABLE fleet_feed.published_sealed_parked RENAME TO published_sealed`} {
+				_, err := tx.ExecContext(ctx, q)
+				pgMust(t, err, "restore sealed storage")
+			}
+			pgMust(t, tx.Commit(), "commit restore")
+		},
 	}
 	// tlsPass sets the in-memory publications aside for the whole pass, so any
 	// fallback to the earlier provider would fail; they are restored afterwards.
@@ -1199,6 +1370,9 @@ VALUES ($1, $2, 'fixture-other', 'ACTIVE', 1)`, otherAccount, catOwnerA)
 	}
 	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
 		t.Fatal("a published row changed")
+	}
+	if poolCounts() != [3]int{1, 1, 1} || !slices.Equal(poolReadSealed(), sealed) {
+		t.Fatal("the sealed storage changed")
 	}
 	if x.j.authority.Entitlement.QuotaBytes != "20" || x.j.authority.Entitlement.ExpiresAt != nil ||
 		!x.j.authority.Entitlement.Enabled || len(x.j.authority.Entitlement.DisableReasons) != 0 ||
