@@ -24,12 +24,13 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		{300, "e08/0300_published_projection.sql"},
 		{301, "e08/0301_published_usage.sql"},
 		{302, "e08/0302_bearer_directory.sql"},
+		{303, "e08/0303_published_sealed.sql"},
 	}
 	if len(plan) != len(want) {
-		t.Fatalf("got %d registrations; want %d including E02 0004, E02 0005 and E08 0300, 0301 and 0302", len(plan), len(want))
+		t.Fatalf("got %d registrations; want %d including E02 0004, E02 0005 and E08 0300, 0301, 0302 and 0303", len(plan), len(want))
 	}
-	if len(want) != 12 {
-		t.Fatalf("expected exactly twelve registrations, have %d expectations", len(want))
+	if len(want) != 13 {
+		t.Fatalf("expected exactly thirteen registrations, have %d expectations", len(want))
 	}
 	for i, entry := range want {
 		data, err := os.ReadFile(entry.path)
@@ -40,7 +41,7 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		if entry.version >= 200 {
 			expected = Migration{entry.version, "E07", "fleet/internal/accounting", "fleet_accounting", string(data)}
 		}
-		if entry.version == 300 || entry.version == 301 || entry.version == 302 {
+		if entry.version == 300 || entry.version == 301 || entry.version == 302 || entry.version == 303 {
 			expected = Migration{entry.version, "E08", "fleet/internal/feed", "fleet_feed", string(data)}
 		}
 		if plan[i] != expected {
@@ -195,8 +196,19 @@ func TestBootstrapPublicationOptIn(t *testing.T) {
 			t.Fatalf("expected E08 0302 exactly once after 0300 and 0301: %v", err)
 		}
 	})
-	next, wrongBearerOwner, wrongBearerPackage := bearer, bearer, bearer
-	next.Version, next.SQL = 303, "SELECT 303;"
+	sealed, next, wrongBearerOwner, wrongBearerPackage := bearer, bearer, bearer, bearer
+	sealed.Version, sealed.SQL = 303, "SELECT 303;"
+	next.Version, next.SQL = 304, "SELECT 304;"
+	wrongSealedOwner, wrongSealedPackage := sealed, sealed
+	wrongSealedOwner.Owner = "E02"
+	wrongSealedPackage.Package = "fleet/internal/control"
+	t.Run("exact 0300 then 0301 then 0302 then 0303", func(t *testing.T) {
+		sql, err := renderBootstrapSQL([]Migration{core, feed, usage, bearer, sealed})
+		f, u, b, s := strings.Index(sql, feed.SQL), strings.Index(sql, usage.SQL), strings.Index(sql, bearer.SQL), strings.Index(sql, sealed.SQL)
+		if err != nil || strings.Count(sql, sealed.SQL) != 1 || f < 0 || u <= f || b <= u || s <= b {
+			t.Fatalf("expected E08 0303 exactly once after 0300, 0301 and 0302: %v", err)
+		}
+	})
 	wrongBearerOwner.Owner = "E02"
 	wrongBearerPackage.Package = "fleet/internal/control"
 	foreign.Owner = "E02"
@@ -207,8 +219,14 @@ func TestBootstrapPublicationOptIn(t *testing.T) {
 		name string
 		plan []Migration
 	}{
-		{"unregistered 0303", []Migration{core, feed, usage, bearer, next}},
-		{"0303 without 0302", []Migration{core, feed, usage, next}},
+		{"unregistered 0304", []Migration{core, feed, usage, bearer, sealed, next}},
+		{"0304 without 0303", []Migration{core, feed, usage, bearer, next}},
+		{"0303 without 0302", []Migration{core, feed, usage, sealed}},
+		{"0303 without 0301 and 0302", []Migration{core, feed, sealed}},
+		{"0303 without 0300", []Migration{core, usage, bearer, sealed}},
+		{"misordered 0303", []Migration{core, feed, usage, sealed, bearer}},
+		{"wrong 0303 owner", []Migration{core, feed, usage, bearer, wrongSealedOwner}},
+		{"wrong 0303 package", []Migration{core, feed, usage, bearer, wrongSealedPackage}},
 		{"0302 without 0301", []Migration{core, feed, bearer}},
 		{"0302 without 0300 and 0301", []Migration{core, bearer}},
 		{"0302 without 0300", []Migration{core, usage, bearer}},
@@ -216,7 +234,7 @@ func TestBootstrapPublicationOptIn(t *testing.T) {
 		{"wrong 0302 owner", []Migration{core, feed, usage, wrongBearerOwner}},
 		{"wrong 0302 package", []Migration{core, feed, usage, wrongBearerPackage}},
 		{"only 0301", []Migration{core, usage}},
-		{"0301 without 0300", []Migration{core, usage, next}},
+		{"0301 without 0300", []Migration{core, usage, sealed}},
 		{"wrong owner", []Migration{core, foreign}},
 		{"wrong package", []Migration{core, wrongPackage}},
 		{"wrong 0301 owner", []Migration{core, feed, wrongUsageOwner}},

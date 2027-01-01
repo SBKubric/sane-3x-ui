@@ -97,14 +97,22 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    the original path after revocation. No host listener or public route is
    involved; this is not service-process or database restart evidence.
    For these HTTPS reads the test seals a previously validated synthetic
-   publication, stores ciphertext in a disposable table and removes access
-   to the original in-memory provider. A separate codec opens the row in
-   the reader's transaction. Removing that row returns 503 in both formats;
-   restoring the ciphertext restores service. The test table is not a
-   production migration or a key management service.
+   publication. `RecordSealed` writes the projection, usage evidence and
+   ciphertext in one transaction. Suppression or substitution of the stored
+   row rolls back all three writes. A counting trigger checks that neither
+   replay nor an attempt with the wrong key inserts a new object. A held
+   connection sees the committed counts and ciphertext. With that connection
+   still reserved, the other connection reopens the object in a read-only
+   transaction. With the original in-memory provider
+   unavailable, a separate codec reads the ciphertext from `published_sealed`
+   in the reader's transaction. Substituting an empty table returns 503 in
+   both formats. Retrying publication cannot add a missing payload to an
+   older pair. Restoring the original table restores service. Only the
+   isolated database owner can perform this fixture operation. No production
+   key management, provider permissions or runtime activation are tested.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
-   `{1,2,3,4,5,200,201,202,203,300,301,302}`.
+   `{1,2,3,4,5,200,201,202,203,300,301,302,303}`.
 8. On every exit removes only the container whose id matches the saved cidfile
    and label, verifies none remain, and prints `PG teardown confirmed`
    (or fails with `unconfirmed`).
