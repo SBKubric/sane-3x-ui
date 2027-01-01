@@ -237,19 +237,34 @@ func catFeedBearerPass(t *testing.T, ctx context.Context, l *pgLab, m *managedJo
 	}
 }
 
-// catFeedBearerDirectoryPass serves the same stored 17 feed through the real
-// bearer.Postgres directory, a real ServeMux and the real CatalogOwner load, in
-// both formats. Only this setup writes SQL; the synthetic key is never stored.
-// Failures print fixed step names only. Synthetic fixture check only.
-func catFeedBearerDirectoryPass(t *testing.T, ctx context.Context, l *pgLab, m *managedJourney, fa *catFeedAuth,
-	mk func(delivery.Authenticator, bool) http.Handler, body func(bool) string, objects *int, post *func(context.Context)) {
-	t.Helper()
-	const seg, probe, other, next = "synthetic-directory-disposable-0001", "synthetic-directory-monitor-0001",
-		"synthetic-directory-absent-0001", "synthetic-directory-next-0002"
+// The synthetic directory inputs shared by the bound create and the directory
+// pass. Only digests are ever stored; the key and segments are not.
+const (
+	catDirSeg   = "synthetic-directory-disposable-0001"
+	catDirProbe = "synthetic-directory-monitor-0001"
+	catDirOther = "synthetic-directory-absent-0001"
+	catDirNext  = "synthetic-directory-next-0002"
+)
+
+func catDirKey() []byte {
 	key := make([]byte, 32)
 	for i := range key {
 		key[i] = byte(0x61 + i)
 	}
+	return key
+}
+
+// catFeedBearerDirectoryPass serves the same stored 17 feed through the real
+// bearer.Postgres directory, a real ServeMux and the real CatalogOwner load, in
+// both formats. The initial credential was registered by CreateWithBearer; this
+// pass only writes later generations. The synthetic key is never stored.
+// Failures print fixed step names only. Synthetic fixture check only.
+func catFeedBearerDirectoryPass(t *testing.T, ctx context.Context, l *pgLab, m *managedJourney, fa *catFeedAuth,
+	mk func(delivery.Authenticator, bool) http.Handler, body func(bool) string, objects *int, post *func(context.Context),
+	replay func()) {
+	t.Helper()
+	const seg, probe, other, next = catDirSeg, catDirProbe, catDirOther, catDirNext
+	key := catDirKey()
 	derive := func(s string) bearer.Digest {
 		t.Helper()
 		d, err := bearer.Derive(key, s)
@@ -362,18 +377,15 @@ VALUES ($1, $2, $3, $4, $5)`, d[:], acct, sub, rev, revoked)
 		}
 	}
 
-	// 1. Unknown: clean miss and the fixed 401 in both formats, before any load.
-	if rec, found, err := lk(ctx, want); err != nil || found || rec != (bearer.Record{}) {
-		t.Fatal("expected a clean directory miss before insert")
-	}
+	// 1. Unknown: another absent segment gets the fixed 401 in both formats,
+	// before any load. (The clean miss for the real digest ran before create.)
 	for i := range muxes {
-		refuse("unknown before insert", i, seg, 1, 0)
+		refuse("unknown before load", i, other, 1, 0)
 	}
 
-	// 2. Insert the real identity (committed, autocommit); one pool connection is
-	// held while a read goes through the pool, so it must use a different
-	// connection (pool max 2). A clean miss still holds for another digest.
-	ins("insert real credential", want, c.AccountID, c.SubscriptionID, c.BearerRevision, false)
+	// 2. The bound create already committed the real identity; one pool
+	// connection is held while a read goes through the pool, so it must use a
+	// different connection (pool max 2). A clean miss still holds for another digest.
 	conn, err := l.db.Conn(ctx)
 	pgMust(t, err, "hold pool connection")
 	var seen int
@@ -425,6 +437,15 @@ VALUES ($1, $2, $3, $4, $5)`, d[:], acct, sub, rev, revoked)
 	look("next generation after revive attempt", wantNext, c.AccountID, c.SubscriptionID, hi, true)
 	for i := range muxes {
 		refuse("retired generation request", i, seg, 1, 0)
+	}
+
+	// 5b. Replay of the original bound create after 17 spent, a mid-read
+	// revocation and a newer generation: the original receipt, no revival, no reset.
+	replay()
+	look("retired generation after replay", want, c.AccountID, c.SubscriptionID, c.BearerRevision, false)
+	look("next generation after replay", wantNext, c.AccountID, c.SubscriptionID, hi, true)
+	for i := range muxes {
+		refuse("retired generation request after replay", i, seg, 1, 0)
 	}
 
 	// 6. Generation order on separate disposable identities: an unrevoked lower
@@ -493,10 +514,30 @@ func TestCatalogFeed(t *testing.T) {
 	// opens the one epoch-1 ledger, so no ledger is ever opened here.
 	scope := catalog.Scope{OwnerID: catOwnerA, TargetID: catTargetA}
 	creator := &catAuth{scope: scope}
-	crc, replayed, err := catalog.New(l.db, creator.fn).Create(ctx, catKey(101), catalog.Request{DisplayName: "fixture", QuotaBytes: "20"})
+	// The initial bearer is registered in the same catalog transaction through the
+	// real bound API; no binding is injected by SQL. The clean miss for its digest
+	// is checked before the create.
+	dirKey := catDirKey()
+	dirAuth, err := bearer.New(dirKey, catDirProbe, bearer.Postgres(l.db))
+	pgMust(t, err, "bearer new for create")
+	initial, err := dirAuth.PrepareInitial(catDirSeg)
+	pgMust(t, err, "prepare initial")
+	dirDigest, err := bearer.Derive(dirKey, catDirSeg)
+	pgMust(t, err, "derive digest")
+	if got, ok := initial.Digest(); !ok || got != dirDigest {
+		t.Fatal("fixture step failed: prepared initial")
+	}
+	if rec, found, err := bearer.Postgres(l.db)(ctx, dirDigest); err != nil || found || rec != (bearer.Record{}) {
+		t.Fatal("expected a clean directory miss before create")
+	}
+	req := catalog.Request{DisplayName: "fixture", QuotaBytes: "20"}
+	crc, replayed, err := catalog.New(l.db, creator.fn).CreateWithBearer(ctx, catKey(101), req, initial)
 	if err != nil || replayed || !catUUID.MatchString(crc.AccountID) || !catUUID.MatchString(crc.SubscriptionID) ||
 		!catUUID.MatchString(crc.OperationID) || crc.AccountID == crc.SubscriptionID {
 		t.Fatal("fixture step failed: catalog create")
+	}
+	if act, id := creator.last(); act != catalog.CreateBoundSubscription || id != "" {
+		t.Fatal("fixture step failed: bound create authorization")
 	}
 	l.secrets = append(l.secrets, crc.OperationID, crc.AccountID, crc.SubscriptionID, catOwnerA, catTargetA, catTargetB, catKey(101), catFeedObject)
 	sub := crc.SubscriptionID
@@ -767,7 +808,19 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 			Now:          now,
 			EncodeBase64: b64,
 		})
-	}, body, &objects, &dirPost)
+	}, body, &objects, &dirPost, func() {
+		t.Helper()
+		rp, again, err := catalog.New(l.db, creator.fn).CreateWithBearer(ctx, catKey(101), req, initial)
+		if err != nil || !again || rp != crc {
+			t.Fatal("expected the original receipt on a bound replay")
+		}
+		balance("after bound replay", 17, 3)
+		var ledgers int
+		pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM fleet_accounting.ledger WHERE subscription_id = $1`, sub).Scan(&ledgers), "ledger count after replay")
+		if ledgers != 1 {
+			t.Fatal("a bound replay changed the ledger count")
+		}
+	})
 	balance("after bearer directory", 17, 3)
 	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
 		t.Fatal("a published row changed after the bearer directory pass")

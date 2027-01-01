@@ -29,6 +29,9 @@ const (
 	// entitlement revision and the created ledger epoch is 1.
 	catJourneyRevision = "1"
 	catJourneyEpoch    = "1"
+	// The initial bound bearer generation registered by CreateWithBearer.
+	catJourneyOldBearer = "43"
+	catJourneyBearer    = "1"
 )
 
 var catJourneyUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -40,6 +43,7 @@ type catRemapper struct {
 	account, subscr      string // the minted replacements
 	revisions, epochs    int
 	accounts, subscripts int
+	bearers              int
 }
 
 func (r *catRemapper) fail(step string) { r.t.Helper(); r.t.Fatal("catalog journey remap: " + step) }
@@ -79,6 +83,9 @@ func (r *catRemapper) walk(node any, fence bool) any {
 			case (selected || fence) && k == "entitlementRevision":
 				out[k] = r.exact(child, catJourneyOldRevision, catJourneyRevision, "entitlement revision input")
 				r.revisions++
+			case selected && k == "bearerRevision":
+				out[k] = r.exact(child, catJourneyOldBearer, catJourneyBearer, "bearer revision input")
+				r.bearers++
 			case selected && k == "quotaEpoch":
 				out[k] = r.exact(child, catJourneyOldEpoch, catJourneyEpoch, "quota epoch input")
 				r.epochs++
@@ -170,13 +177,13 @@ func catRemap(t *testing.T, rc catalog.Receipt, scenario, wire []byte) (newScena
 	r := &catRemapper{t: t, account: rc.AccountID, subscr: rc.SubscriptionID}
 	newScenario = catEncode(t, r.walk(sc, false))
 	// Scenario: the two fixed UUIDs and both numbers must all have been present.
-	if r.accounts == 0 || r.subscripts == 0 || r.revisions == 0 || r.epochs == 0 {
+	if r.accounts == 0 || r.subscripts == 0 || r.revisions == 0 || r.epochs == 0 || r.bearers != 2 {
 		t.Fatal("catalog journey remap: expected scenario inputs were missing")
 	}
-	r.revisions, r.epochs, r.accounts, r.subscripts = 0, 0, 0, 0
+	r.revisions, r.epochs, r.accounts, r.subscripts, r.bearers = 0, 0, 0, 0, 0
 	newWire = catEncode(t, r.walk(wr, false))
 	// The publisher wire carries the subscription but no revision or epoch.
-	if r.subscripts == 0 || r.revisions != 0 || r.epochs != 0 {
+	if r.subscripts == 0 || r.revisions != 0 || r.epochs != 0 || r.bearers != 0 {
 		t.Fatal("catalog journey remap: unexpected publisher wire inputs")
 	}
 	return newScenario, newWire
@@ -219,6 +226,9 @@ func newCatalogJourney(t *testing.T, rc catalog.Receipt) *managedJourney {
 		t.Fatal("catalog journey: missing quota epoch")
 	} else {
 		decode(t, raw, &epoch)
+	}
+	if auth.Caller.BearerRevision != catJourneyBearer {
+		t.Fatal("catalog journey: unexpected bearer revision")
 	}
 	if ent.EntitlementRevision != catJourneyRevision || epoch != catJourneyEpoch {
 		t.Fatal("catalog journey: unexpected entitlement revision or quota epoch")

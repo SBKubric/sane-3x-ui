@@ -9,6 +9,7 @@ package descriptorhandoff_test
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
@@ -23,6 +24,7 @@ import (
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/accounting"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/accounting/pgstore"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/control/catalog"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/bearer"
 )
 
 const (
@@ -704,9 +706,315 @@ func TestCatalogCreate(t *testing.T) {
 		c.wantRows(res[win].rc, scA, catKey(71), w, 0)
 	})
 
+	run("bound_creation_with_initial_bearer", func(t *testing.T) { catBoundOps(c, a, scA) })
+
 	var left int
 	pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'fixture_cat%'`).Scan(&left), "final fixture check")
 	if left != 0 {
 		t.Fatal("a fault fixture remains")
+	}
+}
+
+type catBoundSnap struct {
+	cc catCounts
+	nb int
+}
+
+func (c *catLab) bsnap() catBoundSnap {
+	c.t.Helper()
+	s := catBoundSnap{cc: c.counts()}
+	pgMust(c.t, c.l.db.QueryRowContext(c.ctx, `SELECT count(*) FROM fleet_feed.bearer_credential`).Scan(&s.nb), "bearer count")
+	return s
+}
+
+func (c *catLab) bsame(step string, want catBoundSnap) {
+	c.t.Helper()
+	if c.bsnap() != want {
+		c.t.Fatal("row counts differ: " + step)
+	}
+}
+
+// createB requires exactly one authorization for the bound capability.
+func (c *catLab) createB(a *catAuth, key string, r catalog.Request, ini bearer.Initial) catRes {
+	c.t.Helper()
+	before := a.n()
+	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)
+	defer cancel()
+	rc, replayed, err := catalog.New(c.l.db, a.fn).CreateWithBearer(ctx, key, r, ini)
+	if a.n() != before+1 {
+		c.t.Fatal("authorization must run exactly once per bound create")
+	}
+	if act, id := a.last(); act != catalog.CreateBoundSubscription || id != "" {
+		c.t.Fatal("unexpected authorization arguments for bound create")
+	}
+	return catRes{rc, replayed, err}
+}
+
+func (c *catLab) okB(a *catAuth, key string, r catalog.Request, ini bearer.Initial, replayed bool) catalog.Receipt {
+	c.t.Helper()
+	res := c.createB(a, key, r, ini)
+	if res.err != nil || res.replayed != replayed {
+		c.t.Fatal("bound create did not succeed as expected")
+	}
+	ids := map[string]bool{}
+	for _, id := range []string{res.rc.OperationID, res.rc.AccountID, res.rc.SubscriptionID} {
+		if !catUUID.MatchString(id) || ids[id] {
+			c.t.Fatal("receipt identifiers must be distinct canonical UUIDs")
+		}
+		ids[id] = true
+	}
+	c.secret(res.rc.OperationID, res.rc.AccountID, res.rc.SubscriptionID)
+	return res.rc
+}
+
+// binding reads the stored row for one digest.
+func (c *catLab) binding(d bearer.Digest) (acct, sub, rev string, revoked, found bool) {
+	c.t.Helper()
+	err := c.l.db.QueryRowContext(c.ctx, `SELECT account_id::text, subscription_id::text, bearer_revision, revoked
+FROM fleet_feed.bearer_credential WHERE digest = $1`, d[:]).Scan(&acct, &sub, &rev, &revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", false, false
+	}
+	pgMust(c.t, err, "read binding")
+	return acct, sub, rev, revoked, true
+}
+
+func (c *catLab) wantBinding(step string, d bearer.Digest, rc catalog.Receipt, rev string, revoked bool) {
+	c.t.Helper()
+	a, s, r, v, ok := c.binding(d)
+	if !ok || a != rc.AccountID || s != rc.SubscriptionID || r != rev || v != revoked {
+		c.t.Fatal("the stored binding differs: " + step)
+	}
+}
+
+func (c *catLab) history(id string) int {
+	c.t.Helper()
+	var n int
+	pgMust(c.t, c.l.db.QueryRowContext(c.ctx, `SELECT count(*) FROM fleet_feed.bearer_credential
+WHERE account_id = $1 OR subscription_id = $1`, id).Scan(&n), "binding history")
+	return n
+}
+
+func (c *catLab) ledgerRow(sub string) [5]sql.NullInt64 {
+	c.t.Helper()
+	var l [5]sql.NullInt64
+	pgMust(c.t, c.l.db.QueryRowContext(c.ctx, `SELECT epoch, quota, spent, reserved, quarantined
+FROM fleet_accounting.ledger WHERE subscription_id = $1`, sub).Scan(&l[0], &l[1], &l[2], &l[3], &l[4]), "read ledger")
+	return l
+}
+
+// catBoundOps covers CreateWithBearer against the real database. Keys, segments
+// and digests are isolated per step; no table is assumed empty.
+func catBoundOps(c *catLab, a *catAuth, sc catalog.Scope) {
+	t, l, ctx := c.t, c.l, c.ctx
+	key32 := make([]byte, 32)
+	for i := range key32 {
+		key32[i] = byte(0x41 + i)
+	}
+	c.secret(hex.EncodeToString(key32), "synthetic-bound")
+	auth, err := bearer.New(key32, "synthetic-bound-probe-0001", bearer.Postgres(l.db))
+	pgMust(t, err, "bearer new")
+	prep := func(seg string) (bearer.Initial, bearer.Digest) {
+		t.Helper()
+		ini, err := auth.PrepareInitial(seg)
+		pgMust(t, err, "prepare initial")
+		want, err := bearer.Derive(key32, seg)
+		pgMust(t, err, "derive digest")
+		got, ok := ini.Digest()
+		if !ok || got != want {
+			t.Fatal("the prepared initial differs from the independent digest")
+		}
+		c.secret(seg, hex.EncodeToString(want[:]), string(want[:]))
+		return ini, want
+	}
+	look := func(step string, d bearer.Digest, rc catalog.Receipt, rev string, cur bool) {
+		t.Helper()
+		rec, found, err := bearer.Postgres(l.db)(ctx, d)
+		if err != nil || !found || rec.Digest != d || rec.AccountID != rc.AccountID || rec.SubscriptionID != rc.SubscriptionID ||
+			rec.BearerRevision != rev || rec.Current != cur {
+			t.Fatal("the directory lookup differs: " + step)
+		}
+	}
+	req := catalog.Request{DisplayName: "bound", QuotaBytes: "50"}
+	w := catWant{name: "bound", quota: "50"}
+
+	// Fresh creation, replay, conflicts and denial.
+	ini, dig := prep("synthetic-bound-seg-0001")
+	ini2, dig2 := prep("synthetic-bound-seg-0002")
+	key := catKey(200)
+	c.secret(key)
+	if _, _, _, _, found := c.binding(dig); found {
+		t.Fatal("the digest must be absent before creation")
+	}
+	before := c.bsnap()
+	rc := c.okB(a, key, req, ini, false)
+	after := c.bsnap()
+	if after.cc != c.plus(before.cc, 1) || after.nb != before.nb+1 {
+		t.Fatal("a bound create must add one creation and one binding")
+	}
+	c.wantRows(rc, sc, key, w, 0)
+	c.wantBinding("fresh", dig, rc, "1", false)
+	if c.history(rc.AccountID) != 1 || c.history(rc.SubscriptionID) != 1 {
+		t.Fatal("unexpected binding history")
+	}
+	look("fresh", dig, rc, "1", true)
+	ledger := c.ledgerRow(rc.SubscriptionID)
+
+	if again := c.okB(a, key, req, ini, true); again != rc {
+		t.Fatal("a bound replay changed the receipt")
+	}
+	c.bsame("replay", after)
+	if c.ledgerRow(rc.SubscriptionID) != ledger {
+		t.Fatal("a replay changed the ledger")
+	}
+
+	c.refuses("changed digest", c.createB(a, key, req, ini2), catalog.ErrIdempotencyConflict)
+	c.refuses("bound then plain", c.create(a, key, req), catalog.ErrIdempotencyConflict)
+	pkey := catKey(201)
+	c.ok(a, pkey, req, false)
+	pafter := c.bsnap()
+	c.refuses("plain then bound", c.createB(a, pkey, req, ini2), catalog.ErrIdempotencyConflict)
+	c.bsame("conflicts", pafter)
+	if _, _, _, _, found := c.binding(dig2); found {
+		t.Fatal("a conflicting create stored a binding")
+	}
+
+	deny := &catAuth{scope: sc, err: errors.New(catDenyText)}
+	c.refuses("denied bound replay", c.createB(deny, key, req, ini), catalog.ErrDenied)
+	c.refuses("denied bound fresh", c.createB(deny, catKey(202), req, ini2), catalog.ErrDenied)
+	c.bsame("denials", pafter)
+
+	// A digest already in history is never adopted, live or revoked.
+	c.refuses("digest collision", c.createB(a, catKey(203), req, ini), catalog.ErrUnavailable)
+	c.bsame("collision", pafter)
+	c.exec("revoke original", `UPDATE fleet_feed.bearer_credential SET revoked = true WHERE digest = $1 AND NOT revoked`, dig[:])
+	c.refuses("revoked digest collision", c.createB(a, catKey(204), req, ini), catalog.ErrUnavailable)
+	c.bsame("revoked collision", pafter)
+
+	// Replay after revocation and a newer generation: receipt only, no revival.
+	_, dig3 := prep("synthetic-bound-seg-0003")
+	c.exec("newer generation", `INSERT INTO fleet_feed.bearer_credential (digest, account_id, subscription_id, bearer_revision, revoked)
+VALUES ($1, $2, $3, '2', false)`, dig3[:], rc.AccountID, rc.SubscriptionID)
+	mid := c.bsnap()
+	if again := c.okB(a, key, req, ini, true); again != rc {
+		t.Fatal("a replay after rotation changed the receipt")
+	}
+	c.bsame("replay after rotation", mid)
+	c.wantBinding("original stays revoked", dig, rc, "1", true)
+	c.wantBinding("newer generation", dig3, rc, "2", false)
+	look("original not current", dig, rc, "1", false)
+	look("newer current", dig3, rc, "2", true)
+	if c.ledgerRow(rc.SubscriptionID) != ledger {
+		t.Fatal("the ledger changed")
+	}
+	c.wantRows(rc, sc, key, w, 0)
+
+	// Injected failures leave nothing; the same key then creates afresh.
+	mk := func(name, body string) catFault {
+		fn := "fixture_cat_" + name
+		return catFault{
+			up: []string{`CREATE FUNCTION public.` + fn + `() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ` + body + ` END $$`,
+				`CREATE TRIGGER ` + fn + ` BEFORE INSERT ON fleet_feed.bearer_credential FOR EACH ROW EXECUTE FUNCTION public.` + fn + `()`},
+			down: []string{`DROP TRIGGER IF EXISTS ` + fn + ` ON fleet_feed.bearer_credential`, `DROP FUNCTION IF EXISTS public.` + fn + `()`},
+		}
+	}
+	for i, f := range []catFault{
+		mk("bnull", `RETURN NULL;`),
+		mk("bdig", `NEW.digest := decode(repeat('ab', 32), 'hex'); RETURN NEW;`),
+		mk("brev", `NEW.revoked := true; RETURN NEW;`),
+	} {
+		fi, fd := prep("synthetic-bound-fault-000" + strconv.Itoa(i))
+		fkey := catKey(210 + i)
+		base := c.bsnap()
+		down := func() {
+			for _, q := range f.down {
+				_, _ = l.db.ExecContext(ctx, q)
+			}
+		}
+		t.Cleanup(down)
+		for _, q := range f.up {
+			c.exec("create fault fixture", q)
+		}
+		c.refuses("injected failure", c.createB(a, fkey, req, fi), catalog.ErrUnavailable)
+		c.bsame("injected failure", base)
+		down()
+		frc := c.okB(a, fkey, req, fi, false)
+		if s := c.bsnap(); s.cc != c.plus(base.cc, 1) || s.nb != base.nb+1 {
+			t.Fatal("the retry must add exactly one creation and binding")
+		}
+		c.wantRows(frc, sc, fkey, w, 0)
+		c.wantBinding("retry", fd, frc, "1", false)
+	}
+
+	// Two creations with the same digest under different keys: one wins.
+	ci, cd := prep("synthetic-bound-race-0001")
+	call := func(k string) func(context.Context) catRes {
+		return func(ctx context.Context) catRes {
+			rc, replayed, err := catalog.New(l.db, a.fn).CreateWithBearer(ctx, k, req, ci)
+			return catRes{rc, replayed, err}
+		}
+	}
+	base := c.bsnap()
+	res := c.contend([2]func(context.Context) catRes{call(catKey(220)), call(catKey(221))})
+	win, lose := 0, 1
+	if res[0].err != nil {
+		win, lose = 1, 0
+	}
+	if res[win].err != nil || res[win].replayed {
+		t.Fatal("exactly one racer must create")
+	}
+	c.refuses("losing racer", res[lose], catalog.ErrUnavailable)
+	if s := c.bsnap(); s.cc != c.plus(base.cc, 1) || s.nb != base.nb+1 {
+		t.Fatal("the race must leave one creation and one binding")
+	}
+	wk := catKey(220 + win)
+	c.wantRows(res[win].rc, sc, wk, w, 0)
+	c.wantBinding("race", cd, res[win].rc, "1", false)
+
+	// After-event recheck: an AFTER INSERT trigger on the outbox revokes only
+	// the generation 1 row of the operation's subscription, without raising.
+	ri, rd := prep("synthetic-bound-after-0001")
+	rkey := catKey(230)
+	c.secret(rkey)
+	const afterFn = "fixture_cat_bafter"
+	afterDown := func() {
+		_, _ = l.db.ExecContext(ctx, `DROP TRIGGER IF EXISTS `+afterFn+` ON fleet_core.outbox`)
+		_, _ = l.db.ExecContext(ctx, `DROP FUNCTION IF EXISTS public.`+afterFn+`()`)
+	}
+	t.Cleanup(afterDown)
+	c.exec("create after fixture function", `CREATE FUNCTION public.`+afterFn+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+UPDATE fleet_feed.bearer_credential SET revoked = true
+WHERE bearer_revision = '1' AND subscription_id = (SELECT o.result_subscription_id FROM fleet_core.operation o WHERE o.id = NEW.operation_id);
+RETURN NULL; END $$`)
+	c.exec("create after fixture trigger", `CREATE TRIGGER `+afterFn+` AFTER INSERT ON fleet_core.outbox FOR EACH ROW EXECUTE FUNCTION public.`+afterFn+`()`)
+	abase := c.bsnap()
+	c.refuses("after-event revocation", c.createB(a, rkey, req, ri), catalog.ErrUnavailable)
+	c.bsame("after-event revocation", abase)
+	if _, _, _, _, found := c.binding(rd); found {
+		t.Fatal("a rolled back create left a binding")
+	}
+	afterDown()
+	arc := c.okB(a, rkey, req, ri, false)
+	if s := c.bsnap(); s.cc != c.plus(abase.cc, 1) || s.nb != abase.nb+1 {
+		t.Fatal("the clean retry must add exactly one creation and binding")
+	}
+	c.wantRows(arc, sc, rkey, w, 0)
+	c.wantBinding("after-event retry", rd, arc, "1", false)
+
+	// A conflicting historical row on a fresh identity: same subscription,
+	// different account, revoked. Replay is unavailable and mutates nothing.
+	hi, hd := prep("synthetic-bound-hist-0001")
+	hkey := catKey(231)
+	hrc := c.okB(a, hkey, req, hi, false)
+	other := c.ok(a, catKey(232), req, false)
+	_, dh := prep("synthetic-bound-hist-0002")
+	c.exec("conflicting history", `INSERT INTO fleet_feed.bearer_credential (digest, account_id, subscription_id, bearer_revision, revoked)
+VALUES ($1, $2, $3, '2', true)`, dh[:], other.AccountID, hrc.SubscriptionID)
+	hbase := c.bsnap()
+	c.refuses("conflicting history replay", c.createB(a, hkey, req, hi), catalog.ErrUnavailable)
+	c.bsame("conflicting history replay", hbase)
+	c.wantBinding("history original untouched", hd, hrc, "1", false)
+	if a2, s2, r2, v2, ok := c.binding(dh); !ok || a2 != other.AccountID || s2 != hrc.SubscriptionID || r2 != "2" || !v2 {
+		t.Fatal("the conflicting history row changed")
 	}
 }

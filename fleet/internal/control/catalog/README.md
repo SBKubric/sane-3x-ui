@@ -30,6 +30,30 @@ rows. No schema, HTTP or accounting changes.
 - Errors are fixed sentinels; payloads are zero on any error. Driver errors are never
   returned or logged.
 
+## Bound creation
+
+`CreateWithBearer(ctx, key, Request, bearer.Initial)` is `Create` plus the initial
+`fleet_feed.bearer_credential` row (generation `'1'`, unrevoked) in the same
+transaction. The trusted internal provisioner prepares `Initial` (not part of
+`Request`). An invalid `Initial` is `ErrInvalid` before authorization; authorization
+is called exactly once with `CreateBoundSubscription` (`SUBSCRIPTION_CREATE_BOUND`),
+a capability that is not `CreateSubscription` and is never a fallback. Operation
+kind, scope and idempotency key space are those of `Create`; the fingerprint is
+domain-separated over the request hash and the digest, so the same key with a
+different digest or switching plain/bound is `ErrIdempotencyConflict`. Plain
+`Create` is unchanged and never writes a bearer row.
+
+The fresh path inserts the binding after the ledger seed and before the event; no
+adoption: any prior row for either new ID, or a digest collision (even revoked), is
+`ErrUnavailable` with everything rolled back and no driver detail. After the event
+the exact row and both ID histories are re-read. A same-key replay returns the
+original receipt only after the original binding (digest, account, subscription,
+generation 1) is found; revocation and consistent newer generations are allowed and
+nothing is mutated or restored. Missing, mismatched or contradictory identity is
+`ErrUnavailable`. The digest is never returned or logged. The role additionally needs
+`USAGE` on `fleet_feed` and `SELECT, INSERT` on `fleet_feed.bearer_credential`
+(not granted here).
+
 ## Required privileges (not granted here)
 
 Create role: `USAGE` on schemas `fleet_core`, `fleet_accounting`; `SELECT, INSERT` on
