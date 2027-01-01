@@ -237,3 +237,49 @@ and catalog and public permissions are not mixed. The caller must never expose
 the `catalog.Store` publicly, and the transaction must be the
 `REPEATABLE READ READ ONLY` one `New` opens on the authorized database. No
 production acceptance is claimed.
+
+## Opt-in endpoint (`endpoint.go`)
+
+```go
+type EndpointConfig struct {
+    DB *sql.DB; Key []byte; Probe string; Authorize catalog.Authorize
+    Source CurrentOwner; Object ObjectReader; Now func() time.Time
+    Representation string; EncodeBase64 bool
+}
+func NewEndpoint(c EndpointConfig) (http.Handler, error)
+```
+
+`NewEndpoint` composes `bearer.New(key, probe, bearer.Postgres(db))`,
+`catalog.New(db, Authorize)`, `CatalogOwner`, `New` and `handoff.NewManaged`
+with a fixed `VLESS` query. It opens no listener and registers no route.
+
+- Nil `DB`, `Authorize`, `Source`, `Object` or `Now`, an invalid
+  `Representation` (`validText`) or a bad key/probe return `nil` and exactly
+  `feed.ErrUntrustedSnapshot` before any database access.
+- `EndpointConfig` redacts under every fmt verb (value-receiver
+  `fmt.Formatter`). Closures do not capture the config, key or probe.
+- No `ServeMux`: it would redirect noncanonical paths. The managed `404`
+  (`managedPath`), method guards and exact `401`/`403`/`503` are unchanged.
+- The inner authenticator runs only after `managedPath` accepts the request. It
+  takes the segment with `strings.CutPrefix(r.URL.Path, "/sub/")` (no further
+  decoding or cleaning) and rejects a pre-set nonempty `PathValue("subid")`
+  that differs with `feed.ErrUnauthenticated` before any database access. The
+  value is set only on `r.Clone`; the original request is never mutated. There
+  is no header, query or cookie fallback.
+- Every authentication call does a fresh PostgreSQL lookup of the exact
+  segment; nothing is cached.
+
+- Server-side deadline: before invoking the managed handler the endpoint runs
+  `ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)` with a
+  deferred `cancel` and passes `r.WithContext(ctx)`. The fixed 5 second budget
+  covers both credential checks and the whole loader, so `pgLab.probe` and the
+  loader always see a deadline (without one a real HTTPS request returned
+  `503`). An earlier caller deadline or cancellation is preserved because the
+  child context never outlives its parent. It is neither a socket write
+  timeout nor a timeout goroutine, and it does not mutate the request or
+  capture the raw config.
+
+Integration obligations (not enforced here): origin validation, rate limiting,
+access-log suppression of the path, TLS, primary-DB choice, catalog service
+scope, and the authoritative `Source` and `Object` retrieval. No production
+activation is claimed.

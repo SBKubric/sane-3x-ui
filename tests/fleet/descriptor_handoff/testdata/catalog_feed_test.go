@@ -17,6 +17,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -505,6 +508,162 @@ VALUES ($1, $2, $3, $4, $5)`, d[:], acct, sub, rev, revoked)
 	untrusted("same account on another subscription, revoked row", d3)
 }
 
+// catFeedEndpointTLS serves the stored 17 feed through the real
+// pgread.NewEndpoint over a real TLS handshake, in both formats. Boundary: this
+// named fixture check proves the endpoint composition with synthetic authorities
+// (source, object reader, authorizer, clock) against this disposable database,
+// over httptest's loopback-only TLS listener inside the already network-less
+// container. It does not activate anything in production: no production
+// listener, route, origin validation, rate limit, log suppression or real
+// authority exists here. Those stay integration obligations.
+//
+// With revoked=false it checks the served feed and every refusal, then restarts
+// the TLS server with a fresh endpoint on the same database. With revoked=true
+// (after the directory pass revoked the original credential) the original raw
+// path must get the fixed 401 before any load or object read.
+// Every server is closed before returning. Failures print fixed step names only.
+func catFeedEndpointTLS(t *testing.T, ctx context.Context, l *pgLab, fa *catFeedAuth, source pgread.CurrentOwner,
+	object pgread.ObjectReader, now func() time.Time, body func(bool) string, objects *int, revoked bool) {
+	t.Helper()
+	const denied401 = `{"code":"UNAUTHENTICATED","message":"Access denied","retryable":false}`
+	key := catDirKey()
+	leaks := []string{catDirSeg, catDirProbe, catDirOther, hex.EncodeToString(key), "synthetic-directory"}
+
+	// mu is held across every ServeHTTP and whenever the client samples or
+	// resets the shared counters, so handlers never race the test.
+	var mu sync.Mutex
+	locked := func(f func()) {
+		mu.Lock()
+		defer mu.Unlock()
+		f()
+	}
+	countedSource := func(c context.Context, tx *sql.Tx, k delivery.ReadKey) (handoff.OwnerView, pgusage.Coverage, error) {
+		l.loads++
+		return source(c, tx, k)
+	}
+
+	run := func(b64, full bool) {
+		t.Helper()
+		ep, err := pgread.NewEndpoint(pgread.EndpointConfig{DB: l.db, Key: key, Probe: catDirProbe, Authorize: fa.fn,
+			Source: countedSource, Object: object, Now: now, Representation: representation, EncodeBase64: b64})
+		pgMust(t, err, "new endpoint")
+		ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			ep.ServeHTTP(w, r)
+		}))
+		ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+		ts.StartTLS()
+		defer ts.Close()
+		if a, ok := ts.Listener.Addr().(*net.TCPAddr); !ok || !a.IP.IsLoopback() {
+			t.Fatal("the TLS fixture server is not on loopback")
+		}
+		cl := ts.Client()
+		cl.Timeout = 4 * time.Second
+		cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		tr, ok := cl.Transport.(*http.Transport)
+		if !ok {
+			t.Fatal("unexpected fixture transport")
+		}
+		tr.Proxy = nil
+		defer cl.CloseIdleConnections()
+
+		// fetch returns the status, body and headers; the URL is never printed.
+		fetch := func(step, path string, hdr map[string]string) (int, string, http.Header) {
+			t.Helper()
+			locked(func() { l.loads, l.probes, *objects = 0, nil, 0 })
+			rctx, rcancel := context.WithTimeout(ctx, 4*time.Second)
+			defer rcancel()
+			req, err := http.NewRequestWithContext(rctx, http.MethodGet, ts.URL+path, nil)
+			if err != nil {
+				t.Fatal("request build failed: " + step)
+			}
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			resp, err := cl.Do(req)
+			if err != nil {
+				t.Fatal("TLS request failed: " + step)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+			if err != nil {
+				t.Fatal("response read failed: " + step)
+			}
+			if resp.TLS == nil || len(resp.TLS.VerifiedChains) == 0 {
+				t.Fatal("the response was not over verified TLS: " + step)
+			}
+			return resp.StatusCode, string(b), resp.Header
+		}
+		// sample checks the exact source, object and authorization counts of the
+		// last request, under the handler lock.
+		sample := func(step string, before, loads, objs, auths int) {
+			t.Helper()
+			locked(func() {
+				if l.loads != loads || *objects != objs || fa.n()-before != auths {
+					t.Fatal("unexpected source, object or authorization count: " + step)
+				}
+			})
+		}
+		refuse := func(step, path string, hdr map[string]string) {
+			t.Helper()
+			before := fa.n()
+			code, b, h := fetch(step, path, hdr)
+			if code != http.StatusUnauthorized || b != denied401 || h.Get("Content-Type") != "application/json" ||
+				h.Get("Cache-Control") != "no-store, private" || len(h.Values("Subscription-Userinfo")) != 0 ||
+				len(h.Values("Location")) != 0 || strings.Contains(b, "vless://") {
+				t.Fatalf("expected the fixed 401: %s (status %d)", step, code)
+			}
+			all := b
+			for k, v := range h {
+				all += k + strings.Join(v, "")
+			}
+			for _, s := range leaks {
+				if strings.Contains(all, s) {
+					t.Fatal("a bearer value reached a response: " + step)
+				}
+			}
+			sample(step, before, 0, 0, 0)
+		}
+
+		if revoked {
+			refuse("revoked original path", "/sub/"+catDirSeg, nil)
+			return
+		}
+		before := fa.n()
+		code, b, h := fetch("success", "/sub/"+catDirSeg, nil)
+		if code != http.StatusOK || b != body(b64) || !slices.Equal(h.Values("Subscription-Userinfo"), []string{finiteHeader}) ||
+			h.Get("Content-Type") != "text/plain; charset=utf-8" || h.Get("Cache-Control") != "no-store, private" ||
+			h.Get("Vary") != "User-Agent" {
+			t.Fatalf("expected the exact VLESS list and the finite logical header, got status %d", code)
+		}
+		sample("success", before, 1, 1, 1)
+		locked(func() { l.wantProbes(t, true) })
+		if !full {
+			return
+		}
+		refuse("clean miss", "/sub/"+catDirOther, nil)
+		refuse("technical probe", "/sub/"+catDirProbe, nil)
+		// No header, query or cookie fallback, even with valid-looking values.
+		refuse("no fallback", "/sub/"+catDirOther+"?subid="+catDirSeg, map[string]string{
+			"Authorization": syntheticBearer, "Cookie": "subid=" + catDirSeg, "X-Subid": catDirSeg})
+		// A trailing slash is not the managed path: 404, never a redirect.
+		before = fa.n()
+		code, _, h = fetch("path misuse", "/sub/"+catDirSeg+"/", nil)
+		if code != http.StatusNotFound || len(h.Values("Location")) != 0 {
+			t.Fatalf("expected a plain 404 without a redirect (status %d)", code)
+		}
+		sample("path misuse", before, 0, 0, 0)
+	}
+
+	for _, b64 := range []bool{false, true} {
+		run(b64, true)
+		if !revoked {
+			run(b64, false) // restarted handler and server, same database
+		}
+	}
+}
+
 func TestCatalogFeed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 	defer cancel()
@@ -777,6 +936,9 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 	}
 
 	served("at 17")
+	// Real endpoint over loopback TLS with the still-current directory credential,
+	// before any revocation.
+	catFeedEndpointTLS(t, ctx, l, fa, source, counted, now, body, &objects, false)
 	catFeedBearerPass(t, ctx, l, m, fa, func(a delivery.Authenticator, b64 bool) http.Handler {
 		return handoff.NewManaged(handoff.ManagedConfig{
 			Authenticator: a,
@@ -821,6 +983,8 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 			t.Fatal("a bound replay changed the ledger count")
 		}
 	})
+	// The original raw path is refused by the same endpoint after the revoke.
+	catFeedEndpointTLS(t, ctx, l, fa, source, counted, now, body, &objects, true)
 	balance("after bearer directory", 17, 3)
 	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
 		t.Fatal("a published row changed after the bearer directory pass")
