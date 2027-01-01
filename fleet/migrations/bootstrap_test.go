@@ -25,12 +25,13 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		{301, "e08/0301_published_usage.sql"},
 		{302, "e08/0302_bearer_directory.sql"},
 		{303, "e08/0303_published_sealed.sql"},
+		{304, "e08/0304_owner_checkpoint.sql"},
 	}
 	if len(plan) != len(want) {
-		t.Fatalf("got %d registrations; want %d including E02 0004, E02 0005 and E08 0300, 0301, 0302 and 0303", len(plan), len(want))
+		t.Fatalf("got %d registrations; want %d including E02 0004, E02 0005 and E08 0300, 0301, 0302, 0303 and 0304", len(plan), len(want))
 	}
-	if len(want) != 13 {
-		t.Fatalf("expected exactly thirteen registrations, have %d expectations", len(want))
+	if len(want) != 14 {
+		t.Fatalf("expected exactly fourteen registrations, have %d expectations", len(want))
 	}
 	for i, entry := range want {
 		data, err := os.ReadFile(entry.path)
@@ -41,7 +42,7 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		if entry.version >= 200 {
 			expected = Migration{entry.version, "E07", "fleet/internal/accounting", "fleet_accounting", string(data)}
 		}
-		if entry.version == 300 || entry.version == 301 || entry.version == 302 || entry.version == 303 {
+		if entry.version == 300 || entry.version == 301 || entry.version == 302 || entry.version == 303 || entry.version == 304 {
 			expected = Migration{entry.version, "E08", "fleet/internal/feed", "fleet_feed", string(data)}
 		}
 		if plan[i] != expected {
@@ -199,6 +200,10 @@ func TestBootstrapPublicationOptIn(t *testing.T) {
 	sealed, next, wrongBearerOwner, wrongBearerPackage := bearer, bearer, bearer, bearer
 	sealed.Version, sealed.SQL = 303, "SELECT 303;"
 	next.Version, next.SQL = 304, "SELECT 304;"
+	beyond, wrongCheckpointOwner, wrongCheckpointPackage := next, next, next
+	beyond.Version, beyond.SQL = 305, "SELECT 305;"
+	wrongCheckpointOwner.Owner = "E02"
+	wrongCheckpointPackage.Package = "fleet/internal/control"
 	wrongSealedOwner, wrongSealedPackage := sealed, sealed
 	wrongSealedOwner.Owner = "E02"
 	wrongSealedPackage.Package = "fleet/internal/control"
@@ -207,6 +212,13 @@ func TestBootstrapPublicationOptIn(t *testing.T) {
 		f, u, b, s := strings.Index(sql, feed.SQL), strings.Index(sql, usage.SQL), strings.Index(sql, bearer.SQL), strings.Index(sql, sealed.SQL)
 		if err != nil || strings.Count(sql, sealed.SQL) != 1 || f < 0 || u <= f || b <= u || s <= b {
 			t.Fatalf("expected E08 0303 exactly once after 0300, 0301 and 0302: %v", err)
+		}
+	})
+	t.Run("exact 0300 then 0301 then 0302 then 0303 then 0304", func(t *testing.T) {
+		sql, err := renderBootstrapSQL([]Migration{core, feed, usage, bearer, sealed, next})
+		s, c := strings.Index(sql, sealed.SQL), strings.Index(sql, next.SQL)
+		if err != nil || strings.Count(sql, next.SQL) != 1 || s < 0 || c <= s {
+			t.Fatalf("expected E08 0304 exactly once after 0300 through 0303: %v", err)
 		}
 	})
 	wrongBearerOwner.Owner = "E02"
@@ -219,7 +231,13 @@ func TestBootstrapPublicationOptIn(t *testing.T) {
 		name string
 		plan []Migration
 	}{
-		{"unregistered 0304", []Migration{core, feed, usage, bearer, sealed, next}},
+		{"unregistered 0305", []Migration{core, feed, usage, bearer, sealed, next, beyond}},
+		{"0305 without 0304", []Migration{core, feed, usage, bearer, sealed, beyond}},
+		{"misordered 0304", []Migration{core, feed, usage, bearer, next, sealed}},
+		{"0304 without 0300", []Migration{core, usage, bearer, sealed, next}},
+		{"0304 without 0301 and 0302", []Migration{core, feed, sealed, next}},
+		{"wrong 0304 owner", []Migration{core, feed, usage, bearer, sealed, wrongCheckpointOwner}},
+		{"wrong 0304 package", []Migration{core, feed, usage, bearer, sealed, wrongCheckpointPackage}},
 		{"0304 without 0303", []Migration{core, feed, usage, bearer, next}},
 		{"0303 without 0302", []Migration{core, feed, usage, sealed}},
 		{"0303 without 0301 and 0302", []Migration{core, feed, sealed}},

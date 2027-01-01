@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1229,6 +1230,231 @@ DROP SEQUENCE public.fleet_sealed_probe_hits`)
 	// Real endpoint over loopback TLS with the still-current directory credential,
 	// before any revocation.
 	tlsPass(false)
+
+	// E08: independent current owner. Runs after the last successful TLS and
+	// storage-miss controls of the in-process owner and before the bearer is
+	// revoked. The fixture DB owner writes the checkpoint rows, which proves
+	// behavior only, not permissions: in production this INSERT is trusted as
+	// authority and its role must be separate from the publication and service
+	// roles. Evidence holds no bearer value, digest or protected client body.
+	func() {
+		ckKey := pk.Scope
+		ckOnline := true
+		ckOwner := pgread.CheckpointOwner(now, func(context.Context) bool { return ckOnline })
+		// One owner probe per request keeps the two-probe transaction check; the
+		// earlier l.owner is never called on this path.
+		ckSource := func(c context.Context, tx *sql.Tx, k delivery.ReadKey) (handoff.OwnerView, pgusage.Coverage, error) {
+			v, cov, err := ckOwner(c, tx, k)
+			if err != nil {
+				return handoff.OwnerView{}, pgusage.Coverage{}, err
+			}
+			if err := l.probe(c, tx, "owner"); err != nil {
+				return handoff.OwnerView{}, pgusage.Coverage{}, err
+			}
+			return v, cov, nil
+		}
+		// Independent copy modelling a separately approved online state; the
+		// earlier fixture view (WriterOnline=false) is not mutated.
+		ckView := prepView
+		rcp := *prepView.Authority.Receipt
+		ckView.Authority.Receipt = &rcp
+		ckView.Authority.Caller = &feed.Caller{Kind: "FEED_BEARER", AccountID: ckKey.AccountID,
+			SubscriptionID: ckKey.SubscriptionID, BearerRevision: ckKey.BearerRevision, CredentialCurrent: true}
+		ckView.Authority.Profiles = maps.Clone(prepView.Authority.Profiles)
+		ckView.Authority.Bindings = maps.Clone(prepView.Authority.Bindings)
+		ckView.Authority.Entitlement.DisableReasons = slices.Clone(prepView.Authority.Entitlement.DisableReasons)
+		ckView.Authority.Context.WriterOnline = true
+		ckView.Authority.Context.OfflineEntitlementConfirmed = false
+
+		begin := func(step string) *sql.Tx {
+			t.Helper()
+			tx, err := l.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+			pgMust(t, err, step)
+			return tx
+		}
+		refused := func(step string, tx *sql.Tx) {
+			t.Helper()
+			v, c, err := ckOwner(ctx, tx, ckKey)
+			if err != feed.ErrUntrustedSnapshot || !reflect.DeepEqual(v, handoff.OwnerView{}) || !reflect.DeepEqual(c, pgusage.Coverage{}) {
+				t.Fatal("expected the fixed refusal with zero outputs: " + step)
+			}
+		}
+		positive := func(step string, tx *sql.Tx) {
+			t.Helper()
+			v, c, err := ckOwner(ctx, tx, ckKey)
+			a := v.Authority
+			if err != nil || a.Caller == nil || *a.Caller != *ckView.Authority.Caller || a.Receipt == nil ||
+				a.Receipt.SubscriptionID != ckKey.SubscriptionID || a.Receipt.BearerRevision != ckKey.BearerRevision ||
+				!a.Context.WriterOnline || a.Context.OfflineEntitlementConfirmed || !a.Context.Now.Equal(now()) ||
+				c.Subscription != sub || c.Epoch != covEpoch || !reflect.DeepEqual(c.Reporters, cover().Reporters) {
+				t.Fatal("expected the provisioned current owner: " + step)
+			}
+		}
+		fresh := func(step string, want bool) {
+			t.Helper()
+			tx := begin("begin " + step)
+			defer func() { _ = tx.Rollback() }()
+			if want {
+				positive(step, tx)
+			} else {
+				refused(step, tx)
+			}
+		}
+		insert := func(step string, seq int64, withdrawn bool, ev []byte) {
+			t.Helper()
+			var arg any
+			if !withdrawn {
+				arg = ev
+			}
+			exec(step, `INSERT INTO fleet_feed.owner_checkpoint (account_id, subscription_id, bearer_revision, representation, sequence_no, withdrawn, evidence)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckKey.BearerRevision, ckKey.Representation, seq, withdrawn, arg)
+		}
+
+		// No fallback: the complete sealed publication exists, yet there is no
+		// checkpoint, so both a direct read and a full load refuse.
+		fresh("miss before provisioning", false)
+		ckLoad := pgread.New(l.db, pgread.CatalogOwner(ckSource, catStore, now), counted)
+		objects = 0
+		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
+			t.Fatal("expected the fixed refusal before provisioning")
+		}
+
+		// The fixture deliberately carries a foreign binding. The full unfiltered
+		// copy must be rejected by the encoder with nil output.
+		if raw, err := pgread.EncodeCheckpoint(ckView, cover(), 1); raw != nil || err != feed.ErrUntrustedSnapshot {
+			t.Fatal("expected the unfiltered copy with foreign evidence to be rejected")
+		}
+		// Remove exactly one foreign subscription binding from the copy only.
+		foreign := ""
+		for k, b := range ckView.Authority.Bindings {
+			if b.Scope.SubscriptionID != ckKey.SubscriptionID {
+				if foreign != "" {
+					t.Fatal("expected exactly one foreign binding in the fixture")
+				}
+				foreign = k
+			}
+		}
+		if foreign == "" {
+			t.Fatal("expected one foreign binding in the fixture")
+		}
+		delete(ckView.Authority.Bindings, foreign)
+		if _, ok := prepView.Authority.Bindings[foreign]; !ok ||
+			len(prepView.Authority.Bindings) != len(ckView.Authority.Bindings)+1 {
+			t.Fatal("expected the original fixture bindings to be unchanged")
+		}
+
+		ev1, err := pgread.EncodeCheckpoint(ckView, cover(), 1)
+		pgMust(t, err, "encode checkpoint 1")
+		insert("provision sequence 1", 1, false, ev1)
+		fresh("provisioned", true)
+
+		// Wrong transaction modes deny with zero outputs and no object load.
+		objects = 0
+		for _, o := range []struct {
+			step string
+			opts sql.TxOptions
+		}{
+			{"read committed read-only", sql.TxOptions{Isolation: sql.LevelReadCommitted, ReadOnly: true}},
+			{"repeatable read writable", sql.TxOptions{Isolation: sql.LevelRepeatableRead}},
+		} {
+			o := o
+			wtx, err := l.db.BeginTx(ctx, &o.opts)
+			pgMust(t, err, "begin "+o.step)
+			refused(o.step, wtx)
+			pgMust(t, wtx.Rollback(), "end "+o.step)
+		}
+		if objects != 0 {
+			t.Fatal("expected no object load for denied transaction modes")
+		}
+
+		// Service policy: no live online policy, no read.
+		ckOnline = false
+		fresh("offline policy", false)
+		objects = 0
+		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
+			t.Fatal("expected the fixed refusal while offline")
+		}
+		ckOnline = true
+		fresh("online again", true)
+
+		// Real TLS endpoint, both formats and restart. The earlier owner and
+		// publication providers are removed for the pass (l.owner would fail).
+		sr, sc, sp, sb := x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings
+		x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings = nil, nil, nil, nil
+		catFeedEndpointTLS(t, ctx, l, fa, ckSource, sealedObject, now, body, &objects, false, sst)
+		x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings = sr, sc, sp, sb
+
+		// A repeatable-read snapshot reserved at sequence 1 stays positive through
+		// every later record; new snapshots see only the newest sequence.
+		held := begin("begin held")
+		defer func() { _ = held.Rollback() }()
+		positive("held before changes", held)
+		// sees requires the provisioned current owner with an exact receipt
+		// header DownBytes value.
+		sees := func(step string, tx *sql.Tx, down string) {
+			t.Helper()
+			v, _, err := ckOwner(ctx, tx, ckKey)
+			a := v.Authority
+			if err != nil || a.Caller == nil || *a.Caller != *ckView.Authority.Caller || a.Receipt == nil ||
+				a.Receipt.Header.Usage.DownBytes != down {
+				t.Fatal("expected the receipt header usage " + down + ": " + step)
+			}
+		}
+
+		// Sequence 2 is a copy with exactly one changed, otherwise valid receipt
+		// header value: DownBytes 17 -> 18. The original copy is not mutated.
+		if ckView.Authority.Receipt.Header.Usage.DownBytes != "17" {
+			t.Fatal("expected the provisioned receipt header to carry 17")
+		}
+		changed := ckView
+		crcp := *ckView.Authority.Receipt
+		crcp.Header.Usage.DownBytes = "18"
+		changed.Authority.Receipt = &crcp
+		if ckView.Authority.Receipt.Header.Usage.DownBytes != "17" {
+			t.Fatal("expected the provisioned copy to be unchanged")
+		}
+		ev2, err := pgread.EncodeCheckpoint(changed, cover(), 2)
+		pgMust(t, err, "encode checkpoint 2")
+		insert("changed header sequence 2", 2, false, ev2)
+
+		// The owner alone accepts the changed header, but the complete load
+		// fails closed because stored usage evidence is still 17.
+		fresh2 := begin("begin changed")
+		sees("new snapshot sees 18", fresh2, "18")
+		pgMust(t, fresh2.Rollback(), "end changed")
+		objects = 0
+		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
+			t.Fatal("expected the fixed refusal for the mismatched stored usage")
+		}
+		if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
+			t.Fatal("stored usage evidence changed")
+		}
+		sees("held keeps 17", held, "17")
+
+		// A later malformed newest sequence never falls back to sequence 2 or 1.
+		insert("malformed sequence 3", 3, false, []byte(`{}`))
+		fresh("malformed newest sequence 3", false)
+		objects = 0
+		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
+			t.Fatal("expected the fixed refusal for a malformed newest sequence")
+		}
+		sees("held after malformed", held, "17")
+
+		// Withdrawal is final: a later independently valid record cannot revive.
+		insert("withdraw sequence 4", 4, true, nil)
+		positive("held after withdrawal", held)
+		fresh("new snapshot after withdrawal", false)
+		ev5, err := pgread.EncodeCheckpoint(ckView, cover(), 5)
+		pgMust(t, err, "encode checkpoint 5")
+		insert("later valid sequence 5", 5, false, ev5)
+		fresh("sequence 5 after withdrawal", false)
+		objects = 0
+		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
+			t.Fatal("expected the fixed refusal after withdrawal")
+		}
+		sees("held after sequence 5", held, "17")
+		pgMust(t, held.Rollback(), "end held")
+	}()
 	catFeedBearerPass(t, ctx, l, m, fa, func(a delivery.Authenticator, b64 bool) http.Handler {
 		return handoff.NewManaged(handoff.ManagedConfig{
 			Authenticator: a,

@@ -110,9 +110,20 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    older pair. Restoring the original table restores service. Only the
    isolated database owner can perform this fixture operation. No production
    key management, provider permissions or runtime activation are tested.
+   A second TLS pass uses the online-only `CheckpointOwner` with an
+   independently supplied test record and no in-memory owner receipt,
+   profile map, bindings or publication. A sealed object alone cannot supply
+   authority. The provisioning copy excludes one foreign binding; the
+   unfiltered copy is rejected. Read-committed or writable transactions
+   and offline policy are rejected. A valid but different usage header is
+   refused by the stored evidence check before object access. A malformed
+   newer checkpoint never falls back to the earlier one. A pinned transaction
+   keeps its original snapshot; a new one refuses after withdrawal even when
+   a later valid-looking record exists. Provisioning here uses the disposable
+   database owner, not a deployed writer role or live evidence collector.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
-   `{1,2,3,4,5,200,201,202,203,300,301,302,303}`.
+   `{1,2,3,4,5,200,201,202,203,300,301,302,303,304}`.
 8. On every exit removes only the container whose id matches the saved cidfile
    and label, verifies none remain, and prints `PG teardown confirmed`
    (or fails with `unconfirmed`).

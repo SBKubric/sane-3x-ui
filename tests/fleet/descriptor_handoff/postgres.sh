@@ -169,8 +169,8 @@ run createdb fleet_catalog_test
 run_case TestCatalogCreate
 run createdb fleet_catalog_feed_test
 run_case TestCatalogFeed
-test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303}'
-test "$(run psql -X -w -At -d fleet_finite_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303}'
-test "$(run psql -X -w -At -d fleet_catalog_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303}'
-test "$(run psql -X -w -At -d fleet_catalog_feed_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303}'
-printf 'Thirteen migration entries verified in separate session\n'
+test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303,304}'
+test "$(run psql -X -w -At -d fleet_finite_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303,304}'
+test "$(run psql -X -w -At -d fleet_catalog_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303,304}'
+test "$(run psql -X -w -At -d fleet_catalog_feed_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303,304}'
+printf 'Fourteen migration entries verified in separate session\n'
