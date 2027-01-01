@@ -45,6 +45,15 @@ const (
 	catFeedRevision = "9007199254741903"
 	catFeedObject   = "fixture-pg-catalog-feed-object-1"
 	catFeedManual   = "MANUAL"
+
+	// The separate synthetic JSON publication of the same account, subscription
+	// and revision. The expected aggregate is an independent literal: profile A
+	// then profile B (projection order), two-space indent, no trailing newline.
+	catFeedJSONObject = "fixture-json-object"
+	catFeedJSONA      = `{"remarks":"Default","port":443}`
+	catFeedJSONB      = `{"remarks":"Route B","port":8443}`
+	catFeedJSONWant   = "[\n  {\n    \"remarks\": \"Default\",\n    \"port\": 443\n  },\n" +
+		"  {\n    \"remarks\": \"Route B\",\n    \"port\": 8443\n  }\n]"
 )
 
 var errCatFeedAuth = errors.New("fixture authorization withdrawn")
@@ -709,7 +718,7 @@ func catFeedEndpointTLS(t *testing.T, ctx context.Context, l *pgLab, fa *catFeed
 }
 
 func TestCatalogFeed(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 170*time.Second)
 	defer cancel()
 	l := newCatalogFeedLab(t, ctx)
 
@@ -1236,6 +1245,42 @@ DROP SEQUENCE public.fleet_sealed_probe_hits`)
 	// revoked. The fixture grants checkpoint INSERT to a separate role. Inputs
 	// remain synthetic and the fixture owner retains administrative privileges.
 	// Evidence excludes bearer credentials, bearer digests and client bodies.
+	// JSON publication state: set only once, by the block below.
+	var (
+		jsonDone   bool
+		jpk        handoff.PublicationKey
+		jRef       string
+		jRow       []string
+		jSealed    []byte
+		sealedByRf = func(r string) []byte {
+			t.Helper()
+			var b []byte
+			err := l.db.QueryRowContext(ctx, `SELECT sealed FROM fleet_feed.published_sealed WHERE protected_ref = $1`, r).Scan(&b)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			pgMust(t, err, "read stored ciphertext")
+			return slices.Clone(b)
+		}
+	)
+	// stable: the original list row, usage and ciphertext are unchanged; before
+	// the JSON publication exactly one of each exists, afterwards exactly two of
+	// each, and the JSON projection and ciphertext are unchanged as well.
+	stable := func(step string) {
+		t.Helper()
+		want := 1
+		if jsonDone {
+			want = 2
+		}
+		if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != want || l.usageRows(t) != want ||
+			poolCounts() != [3]int{want, want, want} || !slices.Equal(poolReadSealed(), sealed) {
+			t.Fatal("a stored list publication changed: " + step)
+		}
+		if jsonDone && (!slices.Equal(l.stored(t, jpk), jRow) || !slices.Equal(sealedByRf(jRef), jSealed)) {
+			t.Fatal("the stored JSON publication changed: " + step)
+		}
+	}
+
 	func() {
 		ckKey := pk.Scope
 		ckOnline := true
@@ -1300,14 +1345,14 @@ DROP SEQUENCE public.fleet_sealed_probe_hits`)
 			}
 		}
 		authorityDB := feedRoles(t, ctx, l.db)
-		insert := func(step string, seq int64, withdrawn bool, ev []byte) {
+		insert := func(step, rep string, seq int64, withdrawn bool, ev []byte) {
 			t.Helper()
 			var arg any
 			if !withdrawn {
 				arg = ev
 			}
 			result, err := authorityDB.ExecContext(ctx, `INSERT INTO fleet_feed.owner_checkpoint (account_id, subscription_id, bearer_revision, representation, sequence_no, withdrawn, evidence)
-VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckKey.BearerRevision, ckKey.Representation, seq, withdrawn, arg)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckKey.BearerRevision, rep, seq, withdrawn, arg)
 			pgMust(t, err, step)
 			n, err := result.RowsAffected()
 			if err != nil || n != 1 {
@@ -1350,7 +1395,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 
 		ev1, err := pgread.EncodeCheckpoint(ckView, cover(), 1)
 		pgMust(t, err, "encode checkpoint 1")
-		insert("provision sequence 1", 1, false, ev1)
+		insert("provision sequence 1", ckKey.Representation, 1, false, ev1)
 		fresh("provisioned", true)
 
 		// Wrong transaction modes deny with zero outputs and no object load.
@@ -1394,17 +1439,229 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 			check(http.StatusOK)
 			stop()
 		}
-		check, stop := startFeedProcess(t, ctx, sub, sealKey, clock, false, body(false))
+		// One dual child (same scope and clock) stays alive through the later
+		// sequences; its list checks are the earlier ones.
+		list, config, stop := startVariableFeedProcess(t, ctx, sub, sealKey, clock, false)
 		defer stop()
+		// check keeps every earlier list check: the full A+B body on 200, none otherwise.
+		check := func(code int) {
+			t.Helper()
+			w := ""
+			if code == http.StatusOK {
+				w = body(false)
+			}
+			list(code, w)
+		}
 		check(http.StatusOK)
 		t.Log("isolated reader: verified both encodings and plain restart")
-		x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings = sr, sc, sp, sb
+
+		// The JSON representation is not published yet: refused, list unaffected.
+		config(http.StatusServiceUnavailable, "")
+		check(http.StatusOK)
+		stable("before JSON publication")
+		t.Log("dual feed: unpublished JSON refused")
+
+		// A separate JSON publication of the same account, subscription and
+		// revision, recorded by the dedicated publisher role (not the DB owner).
+		jScope := pk.Scope
+		jScope.Representation = handoff.JSONRepresentation
+		jpk = handoff.PublicationKey{Scope: jScope, Revision: catFeedRevision, ObjectID: catFeedJSONObject}
+		jRef = pinnedRef(1904)
+		if !catUUID.MatchString(jRef) || jRef == ref || jpk.ObjectID == pk.ObjectID || jpk.Scope == pk.Scope {
+			t.Fatal("fixture step failed: JSON identity")
+		}
+		l.secrets = append(l.secrets, jRef, catFeedJSONObject, catFeedJSONA, catFeedJSONB)
+		jrc := *ckView.Authority.Receipt
+		jrc.Representation = handoff.JSONRepresentation
+		jview := ckView
+		jview.ObjectID = catFeedJSONObject
+		jview.Authority.Receipt = &jrc
+		jcaller := *ckView.Authority.Caller
+		jview.Authority.Caller = &jcaller
+		jview.Authority.Profiles = maps.Clone(ckView.Authority.Profiles)
+		jview.Authority.Bindings = maps.Clone(ckView.Authority.Bindings)
+		jview.Authority.Entitlement.DisableReasons = slices.Clone(ckView.Authority.Entitlement.DisableReasons)
+		jpub := handoff.Publication{Key: jpk, Snapshot: prepObj.Publication.Snapshot}
+		jpub.Snapshot.Entries = slices.Clone(prepObj.Publication.Snapshot.Entries)
+		var jfrags []handoff.Fragment
+		for _, f := range []struct{ label, text string }{{"A", catFeedJSONA}, {"B", catFeedJSONB}} {
+			jfrags = append(jfrags, handoff.Fragment{Key: x.provisioned(jpk, f.label), ClientEntry: f.text})
+		}
+		jobj := pgread.Protected{Ref: jRef, Publication: jpub, Fragments: jfrags, Missing: slices.Clone(prepObj.Missing)}
+		var jproof pgread.UsageProof
+		func() {
+			cctx, ccancel := context.WithTimeout(ctx, 30*time.Second)
+			defer ccancel()
+			ctx2, err := l.db.BeginTx(cctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+			pgMust(t, err, "begin JSON confirmation")
+			var cerr error
+			jproof, cerr = pgread.ConfirmUsage(cctx, ctx2, jpk, &jrc, cover())
+			_ = ctx2.Rollback()
+			pgMust(t, cerr, "confirm JSON usage")
+		}()
+		pgMust(t, sealer.RecordSealed(ctx, frlConnect(t, frlPublisher), jproof, jview, jobj), "record JSON sealed")
+		jsonDone = true
+		jRow = l.stored(t, jpk)
+		jSealed = sealedByRf(jRef)
+		if len(jRow) != 7 || jRow[6] != jRef || len(jSealed) <= 28 || slices.Equal(jSealed, sealed) {
+			t.Fatal("unexpected stored JSON publication")
+		}
+		l.secrets = append(l.secrets, hex.EncodeToString(jSealed), base64.StdEncoding.EncodeToString(jSealed))
+		stable("after JSON publication")
+
+		// Published but without current authority: still refused, list unaffected.
+		config(http.StatusServiceUnavailable, "")
+		check(http.StatusOK)
+
+		ejv, err := pgread.EncodeCheckpoint(jview, cover(), 1)
+		pgMust(t, err, "encode JSON checkpoint 1")
+		insert("provision JSON sequence 1", handoff.JSONRepresentation, 1, false, ejv)
+		check(http.StatusOK)
+		config(http.StatusOK, catFeedJSONWant)
+		stable("after JSON authority")
+
+		// Restart with a Base64 list: the JSON body stays plain.
+		for _, b64 := range []bool{true, false} {
+			rl, rc2, rstop := startDualFeedProcess(t, ctx, sub, sealKey, clock, b64, body(b64))
+			rl(http.StatusOK)
+			rc2(http.StatusOK, catFeedJSONWant)
+			rstop()
+		}
+		t.Log("dual feed: both formats after restart")
+
+		// Paired availability change for profile B, before the earlier providers
+		// are restored. Only the authority pool writes; the owner pool only runs fixture DDL.
+		bid := x.provisioned(jpk, "B").Entry.Scope.ProfileID
+		onlyA := "{\n  \"remarks\": \"Default\",\n  \"port\": 443\n}"
+		bodyA := func(b64 bool) string {
+			s := clientA + "\n"
+			if b64 {
+				s = base64.StdEncoding.EncodeToString([]byte(s))
+			}
+			return s
+		}
+		mark := func(v handoff.OwnerView, avail string) handoff.OwnerView {
+			t.Helper()
+			out := v
+			out.Authority.Profiles = maps.Clone(v.Authority.Profiles)
+			found := 0
+			for k, p := range out.Authority.Profiles {
+				if p.Scope.ProfileID == bid {
+					p.Availability = avail
+					out.Authority.Profiles[k] = p
+					found++
+				}
+			}
+			if found != 1 {
+				t.Fatal("expected exactly one profile B in the fixture view")
+			}
+			return out
+		}
+		setAvail := func(step string, lv, cv handoff.OwnerView, exp int64, target string, want error) {
+			t.Helper()
+			actx, acancel := context.WithTimeout(ctx, 30*time.Second)
+			defer acancel()
+			if err := pgread.SetProfileAvailability(actx, authorityDB, lv, cv, cover(), exp, bid, target, clock); err != want {
+				t.Fatal("unexpected availability result: " + step)
+			}
+		}
+		seqRows := func(seq int64) int {
+			t.Helper()
+			var n int
+			pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM fleet_feed.owner_checkpoint WHERE subscription_id = $1 AND sequence_no = $2`,
+				ckKey.SubscriptionID, seq).Scan(&n), "count sequence rows")
+			return n
+		}
+		repStat := func(rep string) (n, max int64) {
+			t.Helper()
+			pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*), COALESCE(max(sequence_no), 0) FROM fleet_feed.owner_checkpoint WHERE subscription_id = $1 AND representation = $2`,
+				ckKey.SubscriptionID, rep).Scan(&n, &max), "count representation rows")
+			return n, max
+		}
+		if ckView.Authority.Profiles == nil || seqRows(1) != 2 {
+			t.Fatal("expected both provisioned current views")
+		}
+
+		// Failed second INSERT: a fixture-only BEFORE INSERT trigger suppresses the
+		// JSON sequence 2 row and counts (non-transactionally) that it was reached.
+		avSetup := func(step, q string) {
+			t.Helper()
+			_, err := l.db.ExecContext(ctx, q)
+			pgMust(t, err, step)
+		}
+		avSetup("availability probe sequence", `CREATE SEQUENCE public.fleet_avail_probe_hits`)
+		avSetup("availability probe function", `CREATE FUNCTION public.fleet_avail_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp AS
+$fn$ BEGIN IF NEW.sequence_no = 2 AND NEW.representation = $rep$managed-json-v1$rep$ THEN
+PERFORM pg_catalog.nextval('public.fleet_avail_probe_hits'::pg_catalog.regclass); RETURN NULL; END IF; RETURN NEW; END $fn$`)
+		avSetup("availability probe revoke", `REVOKE ALL ON FUNCTION public.fleet_avail_probe() FROM PUBLIC`)
+		avSetup("availability probe trigger", `CREATE TRIGGER fleet_avail_probe BEFORE INSERT ON fleet_feed.owner_checkpoint
+FOR EACH ROW EXECUTE FUNCTION public.fleet_avail_probe()`)
+		setAvail("failed second insert", ckView, jview, 1, "UNAVAILABLE", feed.ErrUntrustedSnapshot)
+		var probeHits int64
+		var probeCalled bool
+		pgMust(t, l.db.QueryRowContext(ctx, `SELECT last_value, is_called FROM public.fleet_avail_probe_hits`).Scan(&probeHits, &probeCalled), "availability trigger hits")
+		avSetup("drop availability trigger", `DROP TRIGGER fleet_avail_probe ON fleet_feed.owner_checkpoint`)
+		avSetup("drop availability function", `DROP FUNCTION public.fleet_avail_probe()`)
+		avSetup("drop availability sequence", `DROP SEQUENCE public.fleet_avail_probe_hits`)
+		if !probeCalled || probeHits != 1 {
+			t.Fatal("the failing second insert was not reached exactly once")
+		}
+		if seqRows(2) != 0 {
+			t.Fatal("a failed pair left a partial write")
+		}
+		check(http.StatusOK)
+		config(http.StatusOK, catFeedJSONWant)
+		stable("failed availability pair")
+		t.Log("availability: failed pair rolled back")
 
 		// A repeatable-read snapshot reserved at sequence 1 stays positive through
-		// every later record; new snapshots see only the newest sequence.
+		// every later record; new snapshots see only the newest sequence. It is
+		// taken after the trigger DDL and before the first real change.
 		held := begin("begin held")
 		defer func() { _ = held.Rollback() }()
 		positive("held before changes", held)
+
+		setAvail("mark B unavailable", ckView, jview, 1, "UNAVAILABLE", nil)
+		setAvail("identical replay", ckView, jview, 1, "UNAVAILABLE", nil)
+		if seqRows(2) != 2 {
+			t.Fatal("expected exactly two rows at sequence 2")
+		}
+		stable("after availability change")
+		balance("after availability change", 17, 3)
+		list(http.StatusOK, bodyA(false))
+		config(http.StatusOK, onlyA)
+		func() {
+			bl, bc, bstop := startVariableFeedProcess(t, ctx, sub, sealKey, clock, true)
+			defer bstop()
+			bl(http.StatusOK, bodyA(true))
+			bc(http.StatusOK, onlyA)
+		}()
+		t.Log("availability: default alone in both formats")
+
+		// Recovery from the exact BEFORE views that mark B unavailable.
+		setAvail("recover B", mark(ckView, "UNAVAILABLE"), mark(jview, "UNAVAILABLE"), 2, "AVAILABLE", nil)
+		if seqRows(3) != 2 {
+			t.Fatal("expected exactly two rows at sequence 3")
+		}
+		check(http.StatusOK)
+		config(http.StatusOK, catFeedJSONWant)
+		stable("after availability recovery")
+		balance("after availability recovery", 17, 3)
+		// The old sequence 1 pair cannot be replayed.
+		setAvail("stale replay", ckView, jview, 1, "UNAVAILABLE", feed.ErrUntrustedSnapshot)
+		if seqRows(2) != 2 || seqRows(3) != 2 || seqRows(4) != 0 {
+			t.Fatal("a stale replay changed the checkpoints")
+		}
+		check(http.StatusOK)
+		config(http.StatusOK, catFeedJSONWant)
+		positive("held after recovery", held)
+		t.Log("availability: restored without stale replay")
+		x.publications.records, x.j.authority.Receipt, x.j.authority.Profiles, x.j.authority.Bindings = sr, sc, sp, sb
+		jN, jMax := repStat(handoff.JSONRepresentation)
+		if jN != 3 || jMax != 3 {
+			t.Fatal("unexpected JSON checkpoint history")
+		}
 		// sees requires the provisioned current owner with an exact receipt
 		// header DownBytes value.
 		sees := func(step string, tx *sql.Tx, down string) {
@@ -1429,10 +1686,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 		if ckView.Authority.Receipt.Header.Usage.DownBytes != "17" {
 			t.Fatal("expected the provisioned copy to be unchanged")
 		}
-		ev2, err := pgread.EncodeCheckpoint(changed, cover(), 2)
-		pgMust(t, err, "encode checkpoint 2")
-		insert("changed header sequence 2", 2, false, ev2)
+		ev2, err := pgread.EncodeCheckpoint(changed, cover(), 4)
+		pgMust(t, err, "encode checkpoint 4")
+		insert("changed header sequence 4", ckKey.Representation, 4, false, ev2)
 		check(http.StatusServiceUnavailable)
+		config(http.StatusOK, catFeedJSONWant)
 
 		// The owner alone accepts the changed header, but the complete load
 		// fails closed because stored usage evidence is still 17.
@@ -1443,14 +1701,13 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
 			t.Fatal("expected the fixed refusal for the mismatched stored usage")
 		}
-		if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
-			t.Fatal("stored usage evidence changed")
-		}
+		stable("stored usage evidence")
 		sees("held keeps 17", held, "17")
 
 		// A later malformed newest sequence never falls back to sequence 2 or 1.
-		insert("malformed sequence 3", 3, false, []byte(`{}`))
+		insert("malformed sequence 5", ckKey.Representation, 5, false, []byte(`{}`))
 		check(http.StatusServiceUnavailable)
+		config(http.StatusOK, catFeedJSONWant)
 		fresh("malformed newest sequence 3", false)
 		objects = 0
 		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
@@ -1459,15 +1716,28 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 		sees("held after malformed", held, "17")
 
 		// Withdrawal is final: a later independently valid record cannot revive.
-		insert("withdraw sequence 4", 4, true, nil)
+		insert("withdraw sequence 6", ckKey.Representation, 6, true, nil)
 		check(http.StatusServiceUnavailable)
+		config(http.StatusOK, catFeedJSONWant)
 		positive("held after withdrawal", held)
 		fresh("new snapshot after withdrawal", false)
-		ev5, err := pgread.EncodeCheckpoint(ckView, cover(), 5)
-		pgMust(t, err, "encode checkpoint 5")
-		insert("later valid sequence 5", 5, false, ev5)
+		// A paired update after the list withdrawal is denied and changes nothing.
+		lN, lMax := repStat(ckKey.Representation)
+		setAvail("paired update after withdrawal", ckView, jview, 3, "UNAVAILABLE", feed.ErrUntrustedSnapshot)
+		if n, m2 := repStat(ckKey.Representation); n != lN || m2 != lMax {
+			t.Fatal("a denied paired update changed the list checkpoints")
+		}
+		if n, m2 := repStat(handoff.JSONRepresentation); n != jN || m2 != jMax {
+			t.Fatal("a denied paired update changed the JSON checkpoints")
+		}
+		config(http.StatusOK, catFeedJSONWant)
+		ev5, err := pgread.EncodeCheckpoint(ckView, cover(), 7)
+		pgMust(t, err, "encode checkpoint 7")
+		insert("later valid sequence 7", ckKey.Representation, 7, false, ev5)
 		check(http.StatusServiceUnavailable)
+		config(http.StatusOK, catFeedJSONWant)
 		t.Log("isolated reader: mismatched, malformed and withdrawn authority refused")
+		t.Log("dual feed: independent withdrawal")
 		fresh("sequence 5 after withdrawal", false)
 		objects = 0
 		if _, err := ckLoad(ctx, ckKey); err != feed.ErrUntrustedSnapshot || objects != 0 {
@@ -1523,15 +1793,15 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 	// The original raw path is refused by the same endpoint after the revoke.
 	tlsPass(true)
 	for _, b64 := range []bool{false, true} {
-		check, stop := startFeedProcess(t, ctx, sub, sealKey, clock, b64, body(b64))
-		check(http.StatusUnauthorized)
+		list, config, stop := startDualFeedProcess(t, ctx, sub, sealKey, clock, b64, body(b64))
+		list(http.StatusUnauthorized)
+		config(http.StatusUnauthorized, "")
 		stop()
 	}
 	t.Log("isolated reader: revoked credential refused on restart")
+	t.Log("dual feed: shared revocation")
 	balance("after bearer directory", 17, 3)
-	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
-		t.Fatal("a published row changed after the bearer directory pass")
-	}
+	stable("after the bearer directory pass")
 	pinned("one free pool connection")
 
 	// A wrong target and a withdrawn authorization are both refused before any
@@ -1621,10 +1891,11 @@ VALUES ($1, $2, 'fixture-other', 'ACTIVE', 1)`, otherAccount, catOwnerA)
 	if fa.unexpected() != 0 {
 		t.Fatal("an authorization was requested for another action or subscription")
 	}
-	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
-		t.Fatal("a published row changed")
+	if !jsonDone || l.count(t) != 2 || l.usageRows(t) != 2 {
+		t.Fatal("expected exactly two published rows and two usage rows")
 	}
-	if poolCounts() != [3]int{1, 1, 1} || !slices.Equal(poolReadSealed(), sealed) {
+	stable("a published row")
+	if poolCounts() != [3]int{2, 2, 2} || !slices.Equal(poolReadSealed(), sealed) || !slices.Equal(sealedByRf(jRef), jSealed) {
 		t.Fatal("the sealed storage changed")
 	}
 	if x.j.authority.Entitlement.QuotaBytes != "20" || x.j.authority.Entitlement.ExpiresAt != nil ||

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/control/catalog"
+	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/handoff"
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/pgread"
 )
 
@@ -102,25 +103,33 @@ func run() int {
 	fixedNow := in.Now
 	scope := catalog.Scope{OwnerID: in.OwnerID, TargetID: in.TargetID}
 	sub := in.SubscriptionID
-	handler, err := pgread.NewEndpoint(pgread.EndpointConfig{
-		DB:    db,
-		Key:   in.Key,
-		Probe: in.Probe,
-		Authorize: func(_ context.Context, a catalog.Action, id string) (catalog.Scope, error) {
-			if a != catalog.ReadSubscription || id != sub {
-				return catalog.Scope{}, errors.New(errInvalidInput)
-			}
-			return scope, nil
-		},
-		Source:         pgread.CheckpointOwner(func() time.Time { return fixedNow }, func(context.Context) bool { return true }),
-		Object:         codec.StoredObject(),
-		Now:            func() time.Time { return fixedNow },
-		Representation: representation,
-		EncodeBase64:   in.Base64,
-	})
-	if err != nil || handler == nil {
+	newCfg := func(rep string, b64 bool) pgread.EndpointConfig {
+		return pgread.EndpointConfig{
+			DB:    db,
+			Key:   in.Key,
+			Probe: in.Probe,
+			Authorize: func(_ context.Context, a catalog.Action, id string) (catalog.Scope, error) {
+				if a != catalog.ReadSubscription || id != sub {
+					return catalog.Scope{}, errors.New(errInvalidInput)
+				}
+				return scope, nil
+			},
+			Source:         pgread.CheckpointOwner(func() time.Time { return fixedNow }, func(context.Context) bool { return true }),
+			Object:         codec.StoredObject(),
+			Now:            func() time.Time { return fixedNow },
+			Representation: rep,
+			EncodeBase64:   b64,
+		}
+	}
+	listHandler, err := pgread.NewEndpoint(newCfg(representation, in.Base64))
+	if err != nil || listHandler == nil {
 		return fail()
 	}
+	configHandler, err := pgread.NewJSONEndpoint(newCfg(handoff.JSONRepresentation, false))
+	if err != nil || configHandler == nil {
+		return fail()
+	}
+	handler := labRoutes(listHandler, configHandler)
 
 	certDER, tlsCfg, err := ephemeralTLS()
 	if err != nil {
@@ -187,6 +196,28 @@ func run() int {
 		return fail()
 	}
 	return 0
+}
+
+// labRoutes dispatches strictly by fixed path prefix: /sub/ to list and /json/
+// to config. It is not a ServeMux: no redirects, no cleaning, no request
+// mutation and no fallback between handlers. Path validation beyond the prefix
+// is left to the handlers. Everything else is a bodyless private 404.
+func labRoutes(list, config http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r != nil && r.URL != nil {
+			switch {
+			case strings.HasPrefix(r.URL.Path, "/sub/"):
+				list.ServeHTTP(w, r)
+				return
+			case strings.HasPrefix(r.URL.Path, "/json/"):
+				config.ServeHTTP(w, r)
+				return
+			}
+		}
+		h := w.Header()
+		h.Set("Cache-Control", "no-store, private")
+		w.WriteHeader(http.StatusNotFound)
+	})
 }
 
 // shutdown stops the server within a bounded time and joins the Serve goroutine.

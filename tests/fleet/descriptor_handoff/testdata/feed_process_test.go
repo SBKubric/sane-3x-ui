@@ -76,6 +76,26 @@ func (c *feedProcCount) count() int {
 
 func startFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []byte, now time.Time, b64 bool, body string) (check func(int), stop func()) {
 	t.Helper()
+	check, _, stop = startDualFeedProcess(t, ctx, sub, sealKey, now, b64, body)
+	return check, stop
+}
+
+// startDualFeedProcess starts one child and returns list (/sub, expecting body)
+// and config (/json, expecting the body given per call) checkers.
+func startDualFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []byte, now time.Time, b64 bool, body string) (list func(int), config func(int, string), stop func()) {
+	t.Helper()
+	vlist, config, stop := startVariableFeedProcess(t, ctx, sub, sealKey, now, b64)
+	list = func(want int) {
+		t.Helper()
+		vlist(want, body)
+	}
+	return list, config, stop
+}
+
+// startVariableFeedProcess starts one child and returns list (/sub) and config
+// (/json) checkers; the expected body is given per call.
+func startVariableFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []byte, now time.Time, b64 bool) (list func(int, string), config func(int, string), stop func()) {
+	t.Helper()
 	line, err := json.Marshal(feedProcInput{OwnerID: catOwnerA, TargetID: catTargetA, SubscriptionID: sub,
 		Key: catDirKey(), SealKey: sealKey, Probe: catDirProbe, Now: now.UTC(), Base64: b64})
 	if err != nil || len(line)+1 > 8192 {
@@ -214,10 +234,10 @@ func startFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []b
 	}
 	t.Cleanup(stop)
 
-	fetch := func() (int, string, http.Header) {
+	fetch := func(prefix string) (int, string, http.Header) {
 		rctx, rcancel := context.WithTimeout(ctx, feedProcReqTO)
 		defer rcancel()
-		req, err := http.NewRequestWithContext(rctx, http.MethodGet, "https://"+addr+"/sub/"+catDirSeg, nil)
+		req, err := http.NewRequestWithContext(rctx, http.MethodGet, "https://"+addr+prefix+catDirSeg, nil)
 		if err != nil {
 			t.Fatal("feed process request could not be built")
 		}
@@ -236,12 +256,12 @@ func startFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []b
 		return resp.StatusCode, string(b), resp.Header
 	}
 
-	check = func(want int) {
+	check := func(prefix string, want int, wantBody string) {
 		t.Helper()
-		code, b, h := fetch()
+		code, b, h := fetch(prefix)
 		switch want {
 		case http.StatusOK:
-			if code != http.StatusOK || b != body ||
+			if code != http.StatusOK || b != wantBody ||
 				!slices.Equal(h.Values("Subscription-Userinfo"), []string{finiteHeader}) ||
 				len(h.Values("Cache-Control")) != 1 || h.Get("Cache-Control") != "no-store, private" ||
 				len(h.Values("Vary")) != 1 || h.Get("Vary") != "User-Agent" ||
@@ -262,7 +282,7 @@ func startFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []b
 			for k, v := range h {
 				all += k + strings.Join(v, "")
 			}
-			for _, s := range []string{sub, catDirSeg, catDirProbe, hex.EncodeToString(sealKey), "vless://"} {
+			for _, s := range []string{sub, catDirSeg, catDirProbe, hex.EncodeToString(sealKey), string(catDirKey()), hex.EncodeToString(catDirKey()), "vless://"} {
 				if s != "" && strings.Contains(all, s) {
 					t.Fatal("feed process denial exposed protected data")
 				}
@@ -271,5 +291,13 @@ func startFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []b
 			t.Fatal("unsupported feed process expectation")
 		}
 	}
-	return check, stop
+	list = func(want int, body string) {
+		t.Helper()
+		check("/sub/", want, body)
+	}
+	config = func(want int, jsonBody string) {
+		t.Helper()
+		check("/json/", want, jsonBody)
+	}
+	return list, config, stop
 }

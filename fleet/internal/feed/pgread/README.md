@@ -404,12 +404,34 @@ iteration and close checked.
 - Every error, nil or panic is zero output and exactly
   `feed.ErrUntrustedSnapshot`. No partial authority.
 
+### Change profile availability in both formats
+
+`SetProfileAvailability` is an internal operation for the trusted online
+operator, not an HTTP endpoint. Supply both exact current approvals, coverage,
+their common sequence, the profile ID, the new availability and a trusted
+clock. The operator must independently verify a recovery before requesting
+`AVAILABLE`. The function neither performs a health probe nor issues credentials.
+
+The list and JSON must already have current approvals for the same account,
+subscription, credential generation, receipt revision and profile set. The
+operator uses a dedicated pool with `SELECT` and `INSERT` on `owner_checkpoint`.
+A serializable transaction compares both current records byte for byte and
+appends both next records or neither. Only one VLESS profile's availability
+changes. Nothing rewrites the publication, expiry, usage or credential. A retry
+after an uncertain commit is accepted only at the exact next pair with the
+original predecessor. A mixed pair, a withdrawal or a later change requires
+reconciliation, not an automatic retry at a higher sequence.
+
+Each request reads one database snapshot. Requests on opposite sides of the
+commit can see different states. The reader still checks authorization,
+accounting, acknowledgements and live evidence independently on each read.
+
 ### Operator obligations (not enforced here)
 
 - Privileged `INSERT` into `owner_checkpoint` is trusted as authority. Use a
   dedicated authority-table writer role, separated from the publication and
-  service roles; the reader role is unprivileged (`SELECT` only). Test fixtures
-  run as database owner and prove behaviour, not permissions.
+  service roles; the reader role is unprivileged (`SELECT` only). The isolated
+  process fixture tests these database roles, not deployment permissions.
 - The external writer provides a fenced, monotone sequence, independent
   approval, refresh before `ValidUntil`, retirement and no stale revival. The
   checkpoint must come from independently verified provisioning (full roster

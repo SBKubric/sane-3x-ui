@@ -425,3 +425,281 @@ func TestManagedRepeatReadsCurrentOwnerAndNeverReusesRecords(t *testing.T) {
 		}
 	}
 }
+
+// ---- managed JSON representation (synthetic, already prepared objects) ----
+
+const (
+	managedJSONTarget = "/json/" + managedID
+
+	jsonObjA = `{"remarks":"Default","port":443}`
+	jsonObjB = `{"remarks":"Route \u00e9","id":9007199254740993,"rate":1.50}`
+
+	// Independent literal expectations: two-space indent, no trailing newline.
+	jsonWantA  = "{\n  \"remarks\": \"Default\",\n  \"port\": 443\n}"
+	jsonWantB  = "{\n  \"remarks\": \"Route \\u00e9\",\n  \"id\": 9007199254740993,\n  \"rate\": 1.50\n}"
+	jsonWantAB = "[\n  {\n    \"remarks\": \"Default\",\n    \"port\": 443\n  },\n" +
+		"  {\n    \"remarks\": \"Route \\u00e9\",\n    \"id\": 9007199254740993,\n    \"rate\": 1.50\n  }\n]"
+)
+
+func jsonTexts(a, b string) map[string]string { return map[string]string{"A": a, "B": b} }
+
+// listScopePub is the same publication identity under the legacy list scope.
+func listScopePub(k handoff.PublicationKey) handoff.PublicationKey {
+	k.Scope.Representation = representation
+	return k
+}
+
+// newManagedJSONJourney moves the independent owner scope, the receipt
+// representation and the publication key to the JSON representation, and then
+// stores prepared JSON objects as fragments of that publication.
+func newManagedJSONJourney(t *testing.T) *managedJourney {
+	t.Helper()
+	m := newManagedJourney(t)
+	x := m.x
+	old := x.pub
+	scope := x.owner.scope
+	scope.Representation = handoff.JSONRepresentation
+	x.owner.scope = scope
+	x.j.authority.Receipt.Representation = handoff.JSONRepresentation
+
+	next := old
+	next.Scope = scope
+	pub := x.publications.records[old]
+	pub.Key = next
+	x.publications.records[next] = pub // the old snapshot is copied, the list record stays
+	x.pub = next
+
+	x.fragments.records = make(map[handoff.FragmentKey]handoff.Fragment)
+	for label, text := range jsonTexts(jsonObjA, jsonObjB) {
+		key := x.provisioned(next, label)
+		x.fragments.records[key] = handoff.Fragment{Key: key, ClientEntry: text}
+	}
+	return m
+}
+
+func (m *managedJourney) jsonHandler() http.Handler {
+	x := m.x
+	return handoff.NewManagedJSON(handoff.ManagedConfig{
+		Authenticator: managedAuth{m},
+		Load:          m.load,
+		Query:         feed.Query{Representation: handoff.JSONRepresentation, Protocols: []string{"VLESS"}},
+		Now:           func() time.Time { return x.j.authority.Context.Now },
+	})
+}
+
+func (m *managedJourney) wantJSON(t *testing.T, rec *httptest.ResponseRecorder, want string) {
+	t.Helper()
+	wantVLESS(t, rec, want)
+	if m.loads != 1 || !slices.Equal(m.authPaths, []string{managedJSONTarget, managedJSONTarget}) {
+		t.Fatalf("want one load and two authentications of the original path, got %d loads, %d auth calls", m.loads, len(m.authPaths))
+	}
+}
+
+func noJSONIn(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	noProtectedIn(t, rec)
+	all := rec.Body.String()
+	for _, s := range []string{"Default", "Route", "9007199254740993", "remarks", "port"} {
+		if strings.Contains(all, s) {
+			t.Fatal("prepared JSON content reached a failure response")
+		}
+	}
+}
+
+func TestManagedJSONServesAggregateThenSingle(t *testing.T) {
+	logs := captureLogs(t)
+	m := newManagedJSONJourney(t)
+	h := m.jsonHandler()
+	get := func() *httptest.ResponseRecorder { return m.do(h, http.MethodGet, managedJSONTarget, true) }
+
+	m.wantJSON(t, get(), jsonWantAB)
+
+	// Query and client headers never select another representation.
+	m.loads, m.authPaths = 0, nil
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, managedJSONTarget+"?representation="+representation+"&format=sub&flag=clash", nil)
+	req.Header.Set("Authorization", syntheticBearer)
+	req.Header.Set("Accept", "application/yaml")
+	req.Header.Set("User-Agent", "clash")
+	req.Header.Set("X-Representation", representation)
+	h.ServeHTTP(rec, req)
+	wantVLESS(t, rec, jsonWantAB)
+	if m.loads != 1 {
+		t.Fatalf("want one load, got %d", m.loads)
+	}
+
+	// B is an unavailable candidate: one object, not an array.
+	m.publish("9007199254740994", "fixture-confirmed-a-only", [2]string{"", "UNAVAILABLE"}, jsonTexts(jsonObjA, jsonObjB))
+	m.wantJSON(t, get(), jsonWantA)
+
+	// Explicit confirmed miss of A: only B.
+	m.publish("9007199254740995", "fixture-confirmed-a-miss", [2]string{}, jsonTexts(jsonObjA, jsonObjB), "A")
+	m.wantJSON(t, get(), jsonWantB)
+
+	// Both back, same order.
+	m.publish("9007199254740996", "fixture-confirmed-both", [2]string{}, jsonTexts(jsonObjA, jsonObjB))
+	m.wantJSON(t, get(), jsonWantAB)
+
+	// Every entry missing: existing 503, no aggregate.
+	m.publish("9007199254740997", "fixture-confirmed-all-miss", [2]string{}, nil, "A", "B")
+	rec = get()
+	wantUnavailable(t, rec, "UNAVAILABLE")
+	noJSONIn(t, rec)
+	if m.loads != 1 {
+		t.Fatalf("want one load for the all-missing request, got %d", m.loads)
+	}
+	logs()
+}
+
+func TestManagedJSONRejectsBadObjectsWithoutPartialSuccess(t *testing.T) {
+	for name, bad := range map[string]string{
+		"not_json":         `not json`,
+		"empty_object":     `{}`,
+		"array":            `[{"a":1}]`,
+		"scalar":           `"x"`,
+		"link":             clientB,
+		"duplicate_key":    `{"a":1,"a":2}`,
+		"escaped_dup":      `{"a":1,"\u0061":2}`,
+		"nested_duplicate": `{"o":{"k":1,"k":2}}`,
+		"trailing_data":    `{"a":1} {"b":2}`,
+		"trailing_garbage": `{"a":1}x`,
+		"deep":             strings.Repeat(`{"a":`, 70) + `1` + strings.Repeat(`}`, 70),
+		"invalid_utf8":     "{\"a\":\"\xff\"}",
+		"empty":            ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureLogs(t)
+			m := newManagedJSONJourney(t)
+			m.publish("9007199254740994", "fixture-confirmed-bad", [2]string{}, jsonTexts(jsonObjA, bad))
+			rec := m.do(m.jsonHandler(), http.MethodGet, managedJSONTarget, true)
+			wantSafeFailure(t, rec, "UNAVAILABLE", "UNTRUSTED_SNAPSHOT")
+			noJSONIn(t, rec)
+			if m.loads != 1 {
+				t.Fatalf("want exactly one load, got %d", m.loads)
+			}
+			logs()
+		})
+	}
+}
+
+func TestManagedJSONRefusesForeignReceiptAndObjectScope(t *testing.T) {
+	list := func(k handoff.PublicationKey) handoff.PublicationKey { return listScopePub(k) }
+	for _, tc := range []struct {
+		name  string
+		setup func(*managedJourney)
+	}{
+		{"receipt_for_list_representation", func(m *managedJourney) { m.x.j.authority.Receipt.Representation = representation }},
+		{"receipt_without_representation", func(m *managedJourney) { m.x.j.authority.Receipt.Representation = "" }},
+		{"list_scope_publication_same_revision", func(m *managedJourney) {
+			m.mutate = func(r *handoff.Records) {
+				// A list-scope publication with the same revision and object id.
+				r.Publication = handoff.Publication{Key: list(m.x.pub), Snapshot: r.Publication.Snapshot}
+			}
+		}},
+		{"publication_object_scope", func(m *managedJourney) {
+			m.mutate = func(r *handoff.Records) { r.Publication.Key.Scope.Representation = representation }
+		}},
+		{"owner_object_scope", func(m *managedJourney) {
+			m.mutate = func(r *handoff.Records) { r.Owner.ObjectID = "other-confirmed-object" }
+		}},
+		{"fragments_of_list_scope", func(m *managedJourney) {
+			m.mutate = func(r *handoff.Records) {
+				for i := range r.Fragments {
+					r.Fragments[i].Key.Publication = list(r.Fragments[i].Key.Publication)
+				}
+			}
+		}},
+		{"record_scope_is_list", func(m *managedJourney) {
+			m.mutate = func(r *handoff.Records) { r.Scope.Representation = representation }
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureLogs(t)
+			m := newManagedJSONJourney(t)
+			tc.setup(m)
+			rec := m.do(m.jsonHandler(), http.MethodGet, managedJSONTarget, true)
+			wantSafeFailure(t, rec, "UNAVAILABLE", "UNTRUSTED_SNAPSHOT")
+			noJSONIn(t, rec)
+			if m.loads != 1 {
+				t.Fatalf("want exactly one load, got %d", m.loads)
+			}
+			logs()
+		})
+	}
+}
+
+func TestManagedJSONRejectsUnsupportedRequestsBeforeLoad(t *testing.T) {
+	logs := captureLogs(t)
+	m := newManagedJSONJourney(t)
+	h := m.jsonHandler()
+	for _, target := range []string{"/", "/json", "/json/", managedJSONTarget + "/", managedJSONTarget + "/extra", "/json//" + managedID,
+		"/json/.", "/json/..", "/json/../json/" + managedID, "/json/%2e%2e", "/json/a%2Fb", "/json/a%5Cb", "/JSON/" + managedID,
+		"/other/" + managedID, "/sub/" + managedID, "/sub", "/sub/"} {
+		rec := m.do(h, http.MethodGet, target, true)
+		if rec.Code == http.StatusOK || m.loads != 0 || len(m.authPaths) > 0 && rec.Code != http.StatusUnauthorized && rec.Code != http.StatusNotFound {
+			t.Fatalf("path %q must not reach protected reads (HTTP %d, %d loads)", target, rec.Code, m.loads)
+		}
+		noJSONIn(t, rec)
+		if strings.Contains(rec.Body.String(), managedID) {
+			t.Fatalf("path %q was echoed", target)
+		}
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodHead, http.MethodOptions} {
+		rec := m.do(h, method, managedJSONTarget, true)
+		if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != http.MethodGet || m.loads != 0 {
+			t.Fatalf("%s: want 405 with Allow: GET and no load, got %d (%d loads)", method, rec.Code, m.loads)
+		}
+	}
+	rec := m.do(h, http.MethodGet, managedJSONTarget, false)
+	if rec.Code != http.StatusUnauthorized || m.loads != 0 ||
+		rec.Body.String() != `{"code":"UNAUTHENTICATED","message":"Access denied","retryable":false}` {
+		t.Fatalf("unauthenticated request: want 401 and no load, got %d (%d loads)", rec.Code, m.loads)
+	}
+	if len(m.authPaths) == 0 || m.authPaths[0] != managedJSONTarget {
+		t.Fatal("the authenticator did not see the original, unrewritten request path")
+	}
+	noJSONIn(t, rec)
+
+	// The list handler never serves the JSON path, nor the JSON handler the list path.
+	if rec := m.do(m.handler(false), http.MethodGet, managedJSONTarget, true); rec.Code == http.StatusOK || m.loads != 0 {
+		t.Fatalf("list handler served /json (HTTP %d, %d loads)", rec.Code, m.loads)
+	}
+
+	// The same handler is still usable afterwards.
+	m.wantJSON(t, m.do(h, http.MethodGet, managedJSONTarget, true), jsonWantAB)
+	logs()
+}
+
+func TestManagedJSONRejectsWrongConfigBeforeLoad(t *testing.T) {
+	m := newManagedJSONJourney(t)
+	x := m.x
+	now := func() time.Time { return x.j.authority.Context.Now }
+	for name, h := range map[string]http.Handler{
+		"list_representation": handoff.NewManagedJSON(handoff.ManagedConfig{Authenticator: managedAuth{m}, Load: m.load,
+			Query: feed.Query{Representation: representation, Protocols: []string{"VLESS"}}, Now: now}),
+		"empty_representation": handoff.NewManagedJSON(handoff.ManagedConfig{Authenticator: managedAuth{m}, Load: m.load,
+			Query: feed.Query{Protocols: []string{"VLESS"}}, Now: now}),
+		"no_protocols": handoff.NewManagedJSON(handoff.ManagedConfig{Authenticator: managedAuth{m}, Load: m.load,
+			Query: feed.Query{Representation: handoff.JSONRepresentation}, Now: now}),
+		"two_protocols": handoff.NewManagedJSON(handoff.ManagedConfig{Authenticator: managedAuth{m}, Load: m.load,
+			Query: feed.Query{Representation: handoff.JSONRepresentation, Protocols: []string{"VLESS", "VMESS"}}, Now: now}),
+		"other_protocol": handoff.NewManagedJSON(handoff.ManagedConfig{Authenticator: managedAuth{m}, Load: m.load,
+			Query: feed.Query{Representation: handoff.JSONRepresentation, Protocols: []string{"TROJAN"}}, Now: now}),
+		"base64": handoff.NewManagedJSON(handoff.ManagedConfig{Authenticator: managedAuth{m}, Load: m.load,
+			Query: feed.Query{Representation: handoff.JSONRepresentation, Protocols: []string{"VLESS"}}, Now: now, EncodeBase64: true}),
+		// The reserved representation is never accepted by the legacy list handler.
+		"list_handler_reserved": handoff.NewManaged(handoff.ManagedConfig{Authenticator: managedAuth{m}, Load: m.load,
+			Query: feed.Query{Representation: handoff.JSONRepresentation, Protocols: []string{"VLESS"}}, Now: now}),
+	} {
+		for _, target := range []string{managedJSONTarget, managedTarget} {
+			rec := m.do(h, http.MethodGet, target, true)
+			if rec.Code != http.StatusNotFound || m.loads != 0 || rec.Body.Len() != 0 ||
+				!strings.Contains(rec.Header().Get("Cache-Control"), "no-store") {
+				t.Fatalf("%s %q: want an empty no-store 404 and no load, got %d (%d loads)", name, target, rec.Code, m.loads)
+			}
+			if rec.Header().Get("Subscription-Userinfo") != "" {
+				t.Fatalf("%s: unexpected quota header", name)
+			}
+		}
+	}
+}
