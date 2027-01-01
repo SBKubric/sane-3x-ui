@@ -171,6 +171,8 @@ type input struct {
 	quota   *int64
 	expires *time.Time // UTC
 	hash    operations.RequestHash
+	bound   bool     // CreateWithBearer only
+	digest  [32]byte // private; never returned or logged
 }
 
 func (r Request) parse() (input, error) {
@@ -288,6 +290,9 @@ ON CONFLICT (owner_id, target_id, kind, idempotency_key) DO NOTHING`,
 		if _, err := w.snapshot(); err != nil || !auditOK(ctx, tx, w.opID, scope.OwnerID) {
 			return Receipt{}, false, ErrUnavailable
 		}
+		if in.bound && !bindingReplay(ctx, tx, w.accID, w.subID, in.digest) {
+			return Receipt{}, false, ErrUnavailable
+		}
 		return w.receipt(), true, nil
 	}
 
@@ -315,6 +320,9 @@ VALUES ($1, $2, $3, 1, $4, $5, $6::numeric, true, false)`,
 	if err2 != nil || !seed.Valid || seed.String != "ok" {
 		return Receipt{}, false, ErrUnavailable
 	}
+	if in.bound && (!bindingAbsent(ctx, tx, accID, subID, in.digest) || !insertBinding(ctx, tx, accID, subID, in.digest)) {
+		return Receipt{}, false, ErrUnavailable
+	}
 	if _, err := tx.ExecContext(ctx, `SELECT fleet_core.record_operation_event($1::uuid, 1::bigint, $2::uuid, 'COMMITTED', 'SUCCEEDED')`,
 		opID, scope.OwnerID); err != nil {
 		return Receipt{}, false, ErrUnavailable
@@ -329,6 +337,9 @@ VALUES ($1, $2, $3, 1, $4, $5, $6::numeric, true, false)`,
 	if err != nil || !auditOK(ctx, tx, opID, scope.OwnerID) || !w.fresh(in, opID, accID, subID) ||
 		snap.DisplayName != in.name || snap.AccountRevision != 1 || snap.Revision != 1 || snap.Epoch != ledgerEpoch ||
 		!snap.Active || !snap.Enabled || snap.Revoked {
+		return Receipt{}, false, ErrUnavailable
+	}
+	if in.bound && !bindingFresh(ctx, tx, accID, subID, in.digest) {
 		return Receipt{}, false, ErrUnavailable
 	}
 	return w.receipt(), false, nil

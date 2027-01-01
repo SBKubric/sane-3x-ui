@@ -65,8 +65,12 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    grants and usage submissions are checked against the new subscription ID;
    the authorizer is synthetic. No public endpoint or database role is enabled.
    `TestCatalogFeed` uses a fourth empty database, `fleet_catalog_feed_test`.
-   It creates a finite catalog subscription and remaps copies of the synthetic
-   inputs to its IDs before profile issuance and the original descriptor checks.
+   It creates a finite subscription and its generation-1 credential in one
+   `CreateWithBearer` transaction. No direct insert supplies the initial binding.
+   The test remaps copies of the synthetic inputs to the minted IDs and the
+   initial bearer revision before profile issuance and the original descriptor
+   checks. `TestCatalogCreate` also exercises concurrent binding, conflicting
+   requests and rollback of the complete operation, including the ledger.
    Both output formats use the same stored proof as the ledger advances. A held
    connection leaves just one connection for a bounded request, so a separate
    pool lookup cannot silently substitute for reading within the transaction.
@@ -82,8 +86,9 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    directory. It verifies both formats, commits revocation between the
    publication read and final authentication, checks subsequent rejection
    before a load, and checks generation ordering and conflicting history.
-   Directory writes are fixture-only, not a control-plane API. No runtime
-   route is registered.
+   Revocation and later generations use fixture SQL. After 17 bytes have been
+   spent, replaying creation must not revive the original credential, change
+   its replacement or reset the ledger. No runtime route is registered.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,5,200,201,202,203,300,301,302}`.
