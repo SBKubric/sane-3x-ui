@@ -21,7 +21,7 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
 for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
-  fleet/migrations/e08/0300_published_projection.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go \
+  fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
   test -s "$root/$src" || { printf 'Missing input: %s\n' "$src" >&2; exit 2; }
@@ -156,5 +156,5 @@ if grep -Eq '^\s*--- SKIP|^SKIP|\[no tests to run\]' "$scratch/${named}.log"; th
   printf '%s\n' 'Journey was skipped' >&2
   exit 1
 fi
-test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300}'
-printf 'Eight migration entries verified in separate session\n'
+test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300,301}'
+printf 'Nine migration entries verified in separate session\n'
