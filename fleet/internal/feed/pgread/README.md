@@ -283,3 +283,51 @@ Integration obligations (not enforced here): origin validation, rate limiting,
 access-log suppression of the path, TLS, primary-DB choice, catalog service
 scope, and the authoritative `Source` and `Object` retrieval. No production
 activation is claimed.
+
+## Sealed object storage adapter (`sealed.go`)
+
+```go
+type ObjectCodec struct{ /* private */ }
+func NewObjectCodec(key []byte) (*ObjectCodec, error)
+func (*ObjectCodec) Seal(view handoff.OwnerView, obj Protected) ([]byte, error)
+func (*ObjectCodec) Open(pk handoff.PublicationKey, ref string, sealed []byte) (Protected, error)
+type SealedSource func(context.Context, *sql.Tx, handoff.PublicationKey, string) ([]byte, error)
+func (*ObjectCodec) Reader(source SealedSource) ObjectReader
+```
+
+Authenticated private storage for immutable protected publications, using only
+the Go standard library (`crypto/aes`, `cipher.NewGCMWithRandomNonce`; the
+library generates the nonce). No key service, schema, grant or route is added.
+
+- Key: exactly 32 non-zero bytes, dedicated and supplied by the trusted server
+  operator. It is not a bearer key, is not retained beyond the cipher and is
+  not authority. `ObjectCodec` renders `[REDACTED]` under every fmt verb.
+  One key domain: rotate before 2^32 seals per key across all writers
+  (operational obligation).
+- Payload: `encoding/json` of format version 1 plus exactly `Protected` (ref,
+  publication, fragments, confirmed missing). Private storage only, not CF wire.
+  `Seal` rejects any value that does not round-trip exactly (deep equality,
+  including times, nil vs empty and year-1 times) and enforces a 4 MiB
+  plaintext ceiling; `Open` rejects oversized, empty, unauthenticated,
+  malformed, unknown-field, trailing, noncanonical (re-marshal differs) or
+  unsupported-version input.
+- AAD: `json.Marshal` of a fixed domain label followed by account,
+  subscription, bearer revision, representation, revision, object ID and ref.
+  Scope, canonical UUIDs/decimals, distinct account and subscription, and valid
+  text are required on both paths.
+- `Seal` runs `handoff.NewReadSet` against an independent owner view before
+  encrypting; the owner, caller, receipt, authority and bearer are never sealed.
+  Seal only previously acknowledged, verified objects with a stable immutable
+  ref and a matching independent view.
+- `Open` revalidates the exact key and ref against the payload.
+- `Reader` calls `source` once in the supplied transaction (context checked
+  before and after), never commits, rolls back or queries again, and returns an
+  independently decoded copy. It is meant for `New`, which still performs the
+  full owner and `NewReadSet` cross-check.
+- All failures are zero output and exactly `feed.ErrUntrustedSnapshot`, with no
+  ciphertext, key or input in errors; nothing is logged.
+
+Limits: AEAD proves only that a keyholder sealed this payload for these
+coordinates. It is not fresh authority and not per-entry provenance, and it does
+not protect against an authorized keyholder. Provider pinning: the same ref must
+never be used for different content. Raw bearer values are never stored.

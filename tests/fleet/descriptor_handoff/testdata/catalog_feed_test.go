@@ -508,6 +508,13 @@ VALUES ($1, $2, $3, $4, $5)`, d[:], acct, sub, rev, revoked)
 	untrusted("same account on another subscription, revoked row", d3)
 }
 
+// catSealedStore lets the TLS helper remove and restore the one sealed row in
+// the disposable test table, and lists values that must never reach a failure.
+type catSealedStore struct {
+	leaks         []string
+	drop, restore func()
+}
+
 // catFeedEndpointTLS serves the stored 17 feed through the real
 // pgread.NewEndpoint over a real TLS handshake, in both formats. Boundary: this
 // named fixture check proves the endpoint composition with synthetic authorities
@@ -523,11 +530,12 @@ VALUES ($1, $2, $3, $4, $5)`, d[:], acct, sub, rev, revoked)
 // path must get the fixed 401 before any load or object read.
 // Every server is closed before returning. Failures print fixed step names only.
 func catFeedEndpointTLS(t *testing.T, ctx context.Context, l *pgLab, fa *catFeedAuth, source pgread.CurrentOwner,
-	object pgread.ObjectReader, now func() time.Time, body func(bool) string, objects *int, revoked bool) {
+	object pgread.ObjectReader, now func() time.Time, body func(bool) string, objects *int, revoked bool, st *catSealedStore) {
 	t.Helper()
 	const denied401 = `{"code":"UNAUTHENTICATED","message":"Access denied","retryable":false}`
+	const unavailable503 = `{"code":"UNTRUSTED_SNAPSHOT","message":"Subscription unavailable","retryable":true}`
 	key := catDirKey()
-	leaks := []string{catDirSeg, catDirProbe, catDirOther, hex.EncodeToString(key), "synthetic-directory"}
+	leaks := append([]string{catDirSeg, catDirProbe, catDirOther, hex.EncodeToString(key), "synthetic-directory"}, st.leaks...)
 
 	// mu is held across every ServeHTTP and whenever the client samples or
 	// resets the shared counters, so handlers never race the test.
@@ -654,6 +662,36 @@ func catFeedEndpointTLS(t *testing.T, ctx context.Context, l *pgLab, fa *catFeed
 			t.Fatalf("expected a plain 404 without a redirect (status %d)", code)
 		}
 		sample("path misuse", before, 0, 0, 0)
+
+		// Storage miss: the sealed row is absent, so the reader fails closed with
+		// the fixed 503 and nothing from storage or the directory is disclosed.
+		st.drop()
+		before = fa.n()
+		code, b, h = fetch("storage miss", "/sub/"+catDirSeg, nil)
+		if code != http.StatusServiceUnavailable || b != unavailable503 || h.Get("Content-Type") != "application/json" ||
+			h.Get("Cache-Control") != "no-store, private" || len(h.Values("Subscription-Userinfo")) != 0 ||
+			len(h.Values("Location")) != 0 || strings.Contains(b, "vless://") {
+			t.Fatalf("expected the fixed 503 on a storage miss (status %d)", code)
+		}
+		all := b
+		for k, v := range h {
+			all += k + strings.Join(v, "")
+		}
+		for _, s := range leaks {
+			if strings.Contains(all, s) {
+				t.Fatal("a stored or bearer value reached a storage-miss response")
+			}
+		}
+		sample("storage miss", before, 1, 1, 1)
+		locked(func() { l.wantProbes(t, true) })
+		st.restore()
+		before = fa.n()
+		code, b, _ = fetch("storage restored", "/sub/"+catDirSeg, nil)
+		if code != http.StatusOK || b != body(b64) {
+			t.Fatalf("expected the exact list after the sealed row was restored (status %d)", code)
+		}
+		sample("storage restored", before, 1, 1, 1)
+		locked(func() { l.wantProbes(t, true) })
 	}
 
 	for _, b64 := range []bool{false, true} {
@@ -936,9 +974,90 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 	}
 
 	served("at 17")
+
+	// Sealed storage for the TLS passes. Preparation only: the current owner and
+	// the old object provider run in one disposable read transaction; the codec
+	// seals the bound pgread.Protected under a dedicated synthetic key that is
+	// distinct from every bearer key. Ciphertext goes only into a disposable test
+	// table through parameterized SQL.
+	const sealTable = "fleet_sealed_object_test"
+	sealKey := make([]byte, 32)
+	for i := range sealKey {
+		sealKey[i] = byte(0xc0 + i)
+	}
+	sealer, err := pgread.NewObjectCodec(sealKey)
+	pgMust(t, err, "new sealing codec")
+	ptx, err := l.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	pgMust(t, err, "begin preparation transaction")
+	prepView, prepErr := l.owner(m)(ctx, ptx, pk.Scope)
+	var prepObj pgread.Protected
+	if prepErr == nil {
+		prepObj, prepErr = protected(ctx, ptx, pk, ref)
+	}
+	_ = ptx.Rollback()
+	pgMust(t, prepErr, "prepare sealed inputs")
+	if prepObj.Ref != ref {
+		t.Fatal("fixture step failed: prepared reference")
+	}
+	sealed, err := sealer.Seal(prepView, prepObj)
+	pgMust(t, err, "seal fixture object")
+	l.probes = nil
+	_, err = l.db.ExecContext(ctx, `CREATE TABLE `+sealTable+` (account_id text, subscription_id text, bearer_revision text,
+representation text, revision text, object_id text, protected_ref text, sealed bytea NOT NULL,
+PRIMARY KEY (account_id, subscription_id, bearer_revision, representation, revision, object_id))`)
+	pgMust(t, err, "create sealed table")
+	t.Cleanup(func() { _, _ = l.db.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS `+sealTable) })
+	putSealed := func() {
+		t.Helper()
+		exec("store sealed object", `INSERT INTO `+sealTable+` VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			pk.Scope.AccountID, pk.Scope.SubscriptionID, pk.Scope.BearerRevision, pk.Scope.Representation,
+			pk.Revision, pk.ObjectID, ref, sealed)
+	}
+	putSealed()
+	l.secrets = append(l.secrets, sealTable, hex.EncodeToString(sealKey), hex.EncodeToString(sealed),
+		base64.StdEncoding.EncodeToString(sealed))
+
+	// A separate codec instance reopens the ciphertext through the supplied
+	// transaction; the counted source is exactly one object read per lookup.
+	opener, err := pgread.NewObjectCodec(sealKey)
+	pgMust(t, err, "new opening codec")
+	sealedObject := opener.Reader(func(c context.Context, tx *sql.Tx, k handoff.PublicationKey, r string) ([]byte, error) {
+		objects++
+		if err := l.probe(c, tx, "object"); err != nil {
+			return nil, err
+		}
+		var b []byte
+		err := tx.QueryRowContext(c, `SELECT sealed FROM `+sealTable+` WHERE account_id = $1 AND subscription_id = $2
+AND bearer_revision = $3 AND representation = $4 AND revision = $5 AND object_id = $6 AND protected_ref = $7`,
+			k.Scope.AccountID, k.Scope.SubscriptionID, k.Scope.BearerRevision, k.Scope.Representation,
+			k.Revision, k.ObjectID, r).Scan(&b)
+		if err != nil {
+			return nil, errPGFixture
+		}
+		return b, nil
+	})
+	sst := &catSealedStore{
+		leaks: []string{sealTable, hex.EncodeToString(sealKey), hex.EncodeToString(sealed),
+			base64.StdEncoding.EncodeToString(sealed), ref, catFeedObject},
+		drop: func() {
+			t.Helper()
+			exec("remove sealed object", `DELETE FROM `+sealTable+` WHERE object_id = $1`, pk.ObjectID)
+		},
+		restore: putSealed,
+	}
+	// tlsPass sets the in-memory publications aside for the whole pass, so any
+	// fallback to the earlier provider would fail; they are restored afterwards.
+	tlsPass := func(revoked bool) {
+		t.Helper()
+		saved := x.publications.records
+		x.publications.records = nil
+		catFeedEndpointTLS(t, ctx, l, fa, source, sealedObject, now, body, &objects, revoked, sst)
+		x.publications.records = saved
+	}
+
 	// Real endpoint over loopback TLS with the still-current directory credential,
 	// before any revocation.
-	catFeedEndpointTLS(t, ctx, l, fa, source, counted, now, body, &objects, false)
+	tlsPass(false)
 	catFeedBearerPass(t, ctx, l, m, fa, func(a delivery.Authenticator, b64 bool) http.Handler {
 		return handoff.NewManaged(handoff.ManagedConfig{
 			Authenticator: a,
@@ -984,7 +1103,7 @@ WHERE subscription_id = $1 AND epoch = $2`, sub, epoch).Scan(&q, &s, &r, &qu), "
 		}
 	})
 	// The original raw path is refused by the same endpoint after the revoke.
-	catFeedEndpointTLS(t, ctx, l, fa, source, counted, now, body, &objects, true)
+	tlsPass(true)
 	balance("after bearer directory", 17, 3)
 	if !slices.Equal(l.stored(t, pk), storedBefore) || l.count(t) != 1 || l.usageRows(t) != 1 {
 		t.Fatal("a published row changed after the bearer directory pass")
