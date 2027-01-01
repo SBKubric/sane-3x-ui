@@ -1,6 +1,6 @@
 # E08 usage evidence (`fleet_feed.published_usage`, migration 0301)
 
-**Storage only.** This is a table and a validator, not a writer, reader, loader or deployment. **There is no durable read/write implementation**: nothing in this slice writes usage rows, and nothing reads them back after a restart. Those come later. No live recovery, entitlement or quota claim is made.
+The migration supplies storage only. [`pgread.RecordUsage` and `pgread.StoredOwner`](pgread/README.md) provide the optional transactional writer and reader. Neither component issues a grant, establishes the trusted current owner, registers a route or deploys a service.
 
 E02 owns only the registration of version `301` (`fleet/migrations/README.md`). E08 owns the SQL in `fleet/migrations/e08/0301_published_usage.sql`, the table and the validator. `0300` ([`PUBLICATION.md`](PUBLICATION.md)) is a prerequisite.
 
@@ -46,4 +46,4 @@ Canonical decimals have no sign, no leading zeros (except `0` where zero is allo
 
 ## Opt-in and upgrade
 
-`0301` is applied only through the registered, explicit bootstrap, on a database already at `0300`. Only exactly `300` then `301` is admitted: `301` alone is rejected, and `302` is not admitted even on top of `301`. Upgrade runs in one transaction; a failure rolls back the new objects and ledger row, and a retry is safe. Earlier bootstrap scripts refuse the new applied version. Never edit applied SQL and never remove ledger rows to downgrade. The historical `0300` test remains an exact eight-version prefix test.
+`0301` is applied only through the registered, explicit bootstrap, after `0300` in the same or a prior bootstrap. Only exactly `300` then `301` is admitted: `301` alone is rejected, and `302` is not admitted even on top of `301`. Upgrade runs in one transaction; a failure rolls back the new objects and ledger row, and a retry is safe. Earlier bootstrap scripts refuse the new applied version. Never edit applied SQL and never remove ledger rows to downgrade. The historical `0300` test remains an exact eight-version prefix test.

@@ -41,7 +41,7 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    `vlesslist`, `handoff`, `pgpublish`, `pgread`), `control/profileack`, `managed/profile`
    and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
    `fleet` module with the original `go.mod`/`go.sum`.
-2. Copies the six existing `*_test.go` and `testdata/publication_test.go` into
+2. Copies the six base tests and the publication, usage and reopen tests into
    `internal/descriptorhandoff`.
 3. `go vet` with each tag set, then `go test -c -race` with both tags.
 4. Starts a pinned-image container (same lifecycle as `usage_handoff/run.sh`):
@@ -52,7 +52,8 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    official JSONs (`ct/fixtures/negotiation.json`, `cf/scenarios.golden.json`,
    `cf/wire.golden.json`, `ce/entitlement.golden.json`) with
    world-readable modes, and checks as `postgres` that they are readable.
-6. Runs the test as `postgres` under `env -i` with only
+6. Runs the writer journey and then the reopen test in separate processes
+   as `postgres` under `env -i` with only
    `FLEET_PUBLICATION_TEST_PG=yes` and `HANDOFF_CONTRACTS_V1=/tmp/handoff-contracts`,
    `-test.timeout=120s` and an outer `timeout 180`.
 7. Requires `--- PASS`, rejects any SKIP, and queries
@@ -72,8 +73,18 @@ coverage, an unacknowledged floor and the exact expiry boundary must return
 503 without calling the protected object reader. The clock, authority, roster,
 publication and object provider are test inputs, not a deployed feed.
 
-The acknowledged fixture publications go through the actual index writer;
-raw SQL is reserved for deliberately inconsistent fixture rows. The test
+`covered_feed/stored_feed` uses `RecordUsage` as the sole creator of a new
+projection and its usage row. It refuses to attach evidence to a legacy row,
+checks replay and conflicts, and suppresses a usage insert with a fixture-only
+trigger to prove both writes roll back. After the writer process exits,
+`TestStoredFeedReopen` checks the same PostgreSQL instance from another process.
+It reconstructs the synthetic owner and object independently, reads 22 bytes
+from the ledger and serves the original 17-byte header in both formats. A
+raised floor must refuse before object access. This is a reader process
+restart check, not a database restart or a production recovery exercise.
+
+The coordinate-only fixture uses `pgpublish.Record`; raw SQL for failure
+injection stays inside the disposable database. The test
 replays writes, rejects conflicting keys and reused references, and holds
 two concurrent inserts behind a PostgreSQL table lock. Both inserts must
 be visible as waiting in `pg_locks` before release. Identical writes must

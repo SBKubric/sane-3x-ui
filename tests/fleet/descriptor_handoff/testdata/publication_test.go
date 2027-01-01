@@ -228,6 +228,45 @@ WHERE account_id = $1 AND subscription_id = $2 AND bearer_revision = $3 AND repr
 	return r[:]
 }
 
+// usageRows counts all stored usage rows.
+func (l *pgLab) usageRows(t *testing.T) int {
+	t.Helper()
+	var n int
+	pgMust(t, l.db.QueryRowContext(l.ctx, `SELECT count(*) FROM fleet_feed.published_usage`).Scan(&n), "usage count")
+	return n
+}
+
+// usageRow returns the complete stored usage row of one ref as JSON text.
+func (l *pgLab) usageRow(t *testing.T, ref string) (string, bool) {
+	t.Helper()
+	var s string
+	err := l.db.QueryRowContext(l.ctx, `SELECT to_jsonb(u)::text FROM fleet_feed.published_usage u WHERE protected_ref = $1`, ref).Scan(&s)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false
+	}
+	pgMust(t, err, "usage row")
+	return s, true
+}
+
+// wantStoredUsage checks the stored exact receipt times, numbers and roster.
+func (l *pgLab) wantStoredUsage(t *testing.T, ref string, rc feed.Receipt, epoch uint64) {
+	t.Helper()
+	var (
+		e, up, down, obs, roster int64
+		wm, asOf, until          string
+		expires                  sql.NullString
+	)
+	pgMust(t, l.db.QueryRowContext(l.ctx, `SELECT epoch, authority_watermark, as_of_ns::text, valid_until_ns::text, expires_at_ns::text,
+up_bytes, down_bytes, observed_at_ns, jsonb_array_length(reporters)
+FROM fleet_feed.published_usage WHERE protected_ref = $1`, ref).Scan(&e, &wm, &asOf, &until, &expires, &up, &down, &obs, &roster), "stored usage")
+	ns := func(v time.Time) string { return strconv.FormatInt(v.UnixNano(), 10) }
+	if uint64(e) != epoch || wm != rc.AuthorityWatermark || asOf != ns(rc.AsOf) || until != ns(rc.ValidUntil) ||
+		up != 0 || down != 17 || obs != rc.Header.Usage.ObservedAt.UnixNano() || roster != 2 ||
+		expires.Valid != (rc.Header.ExpiresAt != nil) || (expires.Valid && expires.String != ns(*rc.Header.ExpiresAt)) {
+		t.Fatal("the stored usage differs from the confirmed receipt")
+	}
+}
+
 // recordConflicts: a conflicting write is refused with the one fixed error and
 // leaves the stored row and the row count untouched.
 func (l *pgLab) recordConflicts(t *testing.T) {
@@ -740,6 +779,245 @@ func (l *pgLab) coveredFeed(t *testing.T) {
 	refused("raised floor beyond ack")
 	roster = []pgusage.Reporter{rep(602, 1), rep(601, 1)} // reordered
 	served("reordered")
+
+	// stored_feed runs at 17, on its own journey and a fresh pool. It advances the
+	// shared ledger to 22 itself (apply 603), so the outer apply(603) below is then
+	// an identical replay; it is the same batch whether or not this subtest ran.
+	t.Run("stored_feed", func(t *testing.T) {
+		m2, _ := l.journey(t)
+		// A fixed sequence makes this second process repeatable without discovering
+		// any identifier from the database.
+		if l.seq >= 849 {
+			t.Fatal("the fixture sequence is already past the fixed stored_feed position")
+		}
+		l.seq = 849
+		pk, n := l.stage(m2, [2]string{}, nil) // active A and B at a new revision and object
+		if pk.Revision != "9007199254741843" || pk.ObjectID != "fixture-pg-object-850" || n != 850 {
+			t.Fatal("unexpected fixed stored_feed identifiers")
+		}
+		ref := pinnedRef(n)
+		l.pins[pk] = ref
+		l.secrets = append(l.secrets, ref)
+		// A different NEW object, indexed with its own ref: the ref a conflicting
+		// write for pk must be refused against.
+		m3, _ := l.journey(t)
+		pk3, n3 := l.stage(m3, [2]string{}, nil)
+		l.index(t, pk3, n3)
+		other := pinnedRef(n3)
+		if other == ref || pk3.ObjectID == pk.ObjectID {
+			t.Fatal("the different object must have its own ref")
+		}
+		rc2 := *m2.x.j.authority.Receipt
+		if rc2.Revision != pk.Revision || rc2.Header.Usage.DownBytes != "17" || rc2.Header.Usage.UpBytes != "0" {
+			t.Fatal("unexpected staged receipt")
+		}
+		denied := func(step string, err error) {
+			t.Helper()
+			if err != feed.ErrUntrustedSnapshot {
+				t.Fatal("expected the fixed refusal: " + step)
+			}
+		}
+		confirm2 := func(r feed.Receipt, rs ...pgusage.Reporter) pgread.UsageProof {
+			t.Helper()
+			tx := begin()
+			defer func() { _ = tx.Rollback() }()
+			p, err := pgread.ConfirmUsage(ctx, tx, pk, &r, cover(rs...))
+			pgMust(t, err, "confirm stored usage")
+			return p
+		}
+		p1 := confirm2(rc2, rep(601, 1), rep(602, 1))
+		p2 := confirm2(rc2, rep(602, 1), rep(601, 1)) // same roster, reordered
+		rcx := rc2
+		rcx.ValidUntil = rc2.ValidUntil.Add(time.Second)
+		px := confirm2(rcx, rep(601, 1), rep(602, 1)) // a different receipt for the same key
+		race := func(calls [2]func() error) [2]error {
+			var res [2]error
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			for i := range calls {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					res[i] = calls[i]()
+				}()
+			}
+			close(start)
+			wg.Wait()
+			return res
+		}
+		same := func(step string, proj, use int) {
+			t.Helper()
+			if l.count(t) != proj || l.usageRows(t) != use {
+				t.Fatal("row counts changed: " + step)
+			}
+		}
+
+		// The original indexed 17 has no usage row and is never backfilled.
+		proj0, use0 := l.count(t), l.usageRows(t)
+		if _, ok := l.usageRow(t, pinnedRef(0)); ok {
+			t.Fatal("the original row must start without usage")
+		}
+		denied("old row", pgread.RecordUsage(ctx, l.db, proof, pinnedRef(0)))
+		if _, ok := l.usageRow(t, pinnedRef(0)); ok {
+			t.Fatal("the original row was backfilled")
+		}
+		same("old row", proj0, use0)
+		denied("zero proof", pgread.RecordUsage(ctx, l.db, pgread.UsageProof{}, ref))
+		denied("malformed ref", pgread.RecordUsage(ctx, l.db, p1, "not-a-reference"))
+		same("validation", proj0, use0)
+
+		// A failing usage insert (disposable fixture trigger) rolls back both tables.
+		drop := func() {
+			_, _ = l.db.ExecContext(ctx, `DROP TRIGGER IF EXISTS fixture_suppress_usage ON fleet_feed.published_usage`)
+			_, _ = l.db.ExecContext(ctx, `DROP FUNCTION IF EXISTS public.fixture_suppress_usage()`)
+		}
+		t.Cleanup(drop)
+		for _, q := range []string{
+			`CREATE FUNCTION public.fixture_suppress_usage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$`,
+			`CREATE TRIGGER fixture_suppress_usage BEFORE INSERT ON fleet_feed.published_usage FOR EACH ROW EXECUTE FUNCTION public.fixture_suppress_usage()`,
+		} {
+			_, err := l.db.ExecContext(ctx, q)
+			pgMust(t, err, "create suppression fixture")
+		}
+		denied("suppressed usage insert", pgread.RecordUsage(ctx, l.db, p1, ref))
+		same("suppressed usage insert", proj0, use0)
+		drop()
+		var left int
+		pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM pg_trigger WHERE tgname = 'fixture_suppress_usage'`).Scan(&left), "fixture removal")
+		if left != 0 {
+			t.Fatal("the suppression trigger was not removed")
+		}
+		pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.proname = 'fixture_suppress_usage'`).Scan(&left), "fixture function removal")
+		if left != 0 {
+			t.Fatal("the suppression function was not removed")
+		}
+
+		// The production writer alone creates the pair. Two goroutines are started
+		// together; this does not prove database-level contention. Identical writers
+		// must both succeed.
+		res := race([2]func() error{
+			func() error { return pgread.RecordUsage(ctx, l.db, p1, ref) },
+			func() error { return pgread.RecordUsage(ctx, l.db, p2, ref) },
+		})
+		if res[0] != nil || res[1] != nil {
+			t.Fatal("identical concurrent writes must both succeed")
+		}
+		l.rows++
+		l.secrets = append(l.secrets, pk.ObjectID)
+		same("first write", proj0+1, use0+1)
+		stored, ok := l.usageRow(t, ref)
+		if !ok {
+			t.Fatal("the written usage row is missing")
+		}
+		l.wantStoredUsage(t, ref, rc2, epoch)
+
+		// Replays (also reordered) are exact; every conflict is refused, bytes stay.
+		pgMust(t, pgread.RecordUsage(ctx, l.db, p1, ref), "exact replay")
+		pgMust(t, pgread.RecordUsage(ctx, l.db, p2, ref), "reordered replay")
+		denied("ref of a different new object", pgread.RecordUsage(ctx, l.db, p1, other))
+		if reflect.DeepEqual(px, p1) {
+			t.Fatal("the changed receipt must yield a different proof")
+		}
+		denied("changed receipt versus the previous one", pgread.RecordUsage(ctx, l.db, px, ref))
+		if _, ok := l.usageRow(t, other); ok {
+			t.Fatal("a usage row appeared for the different object's ref")
+		}
+		res = race([2]func() error{
+			func() error { return pgread.RecordUsage(ctx, l.db, p1, ref) },
+			func() error { return pgread.RecordUsage(ctx, l.db, px, ref) },
+		})
+		if res[0] != nil {
+			t.Fatal("the identical racer must succeed")
+		}
+		denied("conflicting racer", res[1])
+		same("replays and conflicts", proj0+1, use0+1)
+		if again, _ := l.usageRow(t, ref); again != stored {
+			t.Fatal("a conflict changed the stored bytes")
+		}
+
+		// A fresh pool on the same fixture, no saved proof: the stored pair alone.
+		db2, err := sql.Open("postgres", pgPubDSN)
+		pgMust(t, err, "open fresh pool")
+		t.Cleanup(func() { _ = db2.Close() })
+		db2.SetMaxOpenConns(2)
+		pgMust(t, db2.PingContext(ctx), "ping fresh pool")
+		roster2 := []pgusage.Reporter{rep(601, 1), rep(602, 1)}
+		clock2 := m2.x.j.authority.Context.Now
+		now2 := func() time.Time { return clock2 }
+		source2 := func(ctx context.Context, tx *sql.Tx, key delivery.ReadKey) (handoff.OwnerView, pgusage.Coverage, error) {
+			v, err := l.owner(m2)(ctx, tx, key)
+			if err != nil {
+				return handoff.OwnerView{}, pgusage.Coverage{}, err
+			}
+			c := cover(slices.Clone(roster2)...)
+			c.ValidUntil = coverUntil
+			return v, c, nil
+		}
+		objects2 := 0
+		protected2 := l.object(m2)
+		counted2 := func(ctx context.Context, tx *sql.Tx, k handoff.PublicationKey, s string) (pgread.Protected, error) {
+			objects2++
+			return protected2(ctx, tx, k, s)
+		}
+		var hs2 [2]http.Handler
+		for i, b64 := range []bool{false, true} {
+			load := pgread.New(db2, pgread.StoredOwner(source2, now2), counted2)
+			hs2[i] = handoff.NewManaged(handoff.ManagedConfig{
+				Authenticator: managedAuth{m2},
+				Load: func(ctx context.Context, key delivery.ReadKey) (handoff.Records, error) {
+					l.loads++
+					return load(ctx, key)
+				},
+				Query:        feed.Query{Representation: representation, Protocols: []string{"VLESS"}},
+				Now:          now2,
+				EncodeBase64: b64,
+			})
+		}
+		served2 := func(step string) {
+			t.Helper()
+			for i, b64 := range []bool{false, true} {
+				objects2 = 0
+				l.wantServed(t, m2, hs2[i], b64, clientA, clientB)
+				if objects2 != 1 {
+					t.Fatal("expected exactly one object read: " + step)
+				}
+			}
+		}
+		refused2 := func(step string) {
+			t.Helper()
+			objects2 = 0
+			l.wantFailure(t, m2, hs2, false, "UNTRUSTED_SNAPSHOT")
+			if objects2 != 0 {
+				t.Fatal("an object callback ran before refusal: " + step)
+			}
+		}
+		served2("stored proof")
+		roster2 = []pgusage.Reporter{rep(601, 1)}
+		refused2("omitted stream")
+		roster2 = []pgusage.Reporter{rep(602, 1), rep(601, 1)}
+		served2("reordered roster")
+		clock2 = rc2.ValidUntil
+		refused2("receipt expiry")
+		clock2 = m2.x.j.authority.Context.Now
+		m2.x.j.authority.Receipt.Header.Usage.DownBytes = "18"
+		refused2("changed owner header")
+		m2.x.j.authority.Receipt.Header.Usage.DownBytes = "17"
+		served2("restored owner header")
+
+		// The ledger grows to 22; the stored 17 is still served, from new connections.
+		apply(603, 5, at)
+		db2.SetMaxIdleConns(0)
+		refused2("unlisted contributor")
+		roster2 = []pgusage.Reporter{rep(601, 1), rep(602, 1), rep(603, 1)}
+		served2("grown ledger")
+		pgMust(t, pgread.RecordUsage(ctx, l.db, p1, ref), "replay after growth")
+		if again, _ := l.usageRow(t, ref); again != stored {
+			t.Fatal("the stored usage changed")
+		}
+		same("after growth", proj0+1, use0+1)
+	})
 
 	// A third stream adds 5 at the same time: 22 is proven independently, and the
 	// old proof still serves the saved 17 once the roster lists the new stream.

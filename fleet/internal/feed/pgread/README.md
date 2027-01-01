@@ -1,12 +1,12 @@
 # pgread
 
-Read-only Go package that builds `handoff.LoadRecords` for the E08 managed
-feed from one PostgreSQL transaction. It adds no listener, no wire schema, no
-writes, no auth change, and imports no database driver (standard library and
-existing packages only).
+`New` builds `handoff.LoadRecords` for the E08 managed feed from one read-only
+PostgreSQL transaction. The separate `RecordUsage` function writes confirmed
+publication pairs. Neither registers a listener, changes authentication or
+imports a database driver.
 
-Status: implementation only. No real owner/object provider exists in this
-slice, and no PostgreSQL or live acceptance is claimed. Migration 0300 (table
+Status: implementation only. The PostgreSQL handoff tests use synthetic
+owner/object providers; no live acceptance is claimed. Migration 0300 (table
 `fleet_feed.published_projection`) is a prerequisite tested separately.
 
 ## API
@@ -87,8 +87,8 @@ proof internal to the trusted owner process: not durable, never cached or
 serialized, never a grant, and it registers no route. The managed handler keeps
 its independent checks and reauthentication.
 
-The proof is trusted-only and held in process memory, so it is lost on
-restart. Never derive a past proof by treating a current database snapshot as
+With `CoveredOwner` alone the proof is held in memory and lost on restart.
+Use the persisted pair below to revalidate it in a new reader process. Never derive a past proof by treating a current database snapshot as
 a historical read.
 
 `ConfirmUsage` runs at trusted publication time, with an independently
@@ -123,3 +123,56 @@ delivery, not here. Authentication, header validation and profile checks also
 stay with the source and `feed.Project`. All failures, including cancellation
 and nil dependencies, return zero and exactly `feed.ErrUntrustedSnapshot`
 without causes or logging. The transaction is never opened or ended here.
+
+## Persisted proof (`store.go`, migration 0301)
+
+```go
+func RecordUsage(ctx context.Context, db *sql.DB, p UsageProof, ref string) error
+type CurrentOwner func(context.Context, *sql.Tx, delivery.ReadKey) (handoff.OwnerView, pgusage.Coverage, error)
+func StoredOwner(source CurrentOwner, now func() time.Time) OwnerReader
+```
+
+`RecordUsage` is the sole creator of a projection/usage pair. The trusted
+publisher calls it after acknowledgement, with the opaque proof from
+`ConfirmUsage` and the independent protected reference. It does not call
+`pgpublish.Record` (that is a separate transaction) and grants nothing.
+
+Writer, in one READ COMMITTED transaction it owns:
+
+1. Before any DB access it refuses nil or cancelled input, the zero proof, a
+   malformed ref, and anything 0301 would reject: zero quota or pending, both
+   pending and expiry, timestamps outside 1970..9999 UTC, observed after
+   `AsOf` or beyond int64 nanoseconds, bad counters or roster. Times are exact
+   nanosecond decimals (no `UnixNano`, rounding, float or lossy JSON); quota,
+   watermark and pending stay C0 text. The roster is encoded with explicit
+   lower snake-case keys, never `pgusage.Reporter` directly.
+2. `INSERT` of the coordinates `ON CONFLICT DO NOTHING`, verifying
+   `RowsAffected`. Only when exactly one row was inserted is `published_usage`
+   inserted (and `RowsAffected` must be 1). Zero means no usage write.
+3. Before commit the joined row is re-read by full key, object and ref and must
+   equal the proof: receipt times, epoch, header (including NULL semantics),
+   usage and the exact roster incl. `MinAck`, ignoring order. A pair that
+   already exists is only confirmed, never overwritten, and a coordinate that
+   exists without usage (for example an old proofless publication) is refused,
+   never backfilled. Any error, suppressed insert (e.g. trigger returning NULL)
+   or mismatch rolls back.
+
+Every failure is exactly `feed.ErrUntrustedSnapshot`. A failed commit is
+ambiguous: it may or may not have persisted. Recheck through `StoredOwner` with a
+trusted independent owner (this also works after a restart). Identical
+concurrent replays succeed; conflicts fail closed. Never recreate a proof for a
+past snapshot from current data and never read "latest" to write.
+
+`StoredOwner` is `CoveredOwner` whose proof is the persisted row, in the
+caller's transaction. It resolves `CurrentOwner` exactly once for the current
+receipt, object, coverage and entitlement, then `INNER JOIN`s
+`published_projection` and `published_usage` on `protected_ref` with every
+publication key field and `object_id`. The row's epoch and full receipt must
+equal the independent ones, with exactly one row per roster entry and none
+duplicate or missing. Original reporters are decoded with `jsonb_to_recordset`
+(numeric, so `1.0` and `1e2` are accepted, then a guarded bounded `bigint`).
+Only that matched proof goes to `CoveredOwner`, which still checks the clock,
+`keepsReporters` (new reporters and higher counters are allowed, lower floors,
+stale rosters and changed receipts are not) and coverage. There is no fallback
+or cached proof, and the owner still authenticates and revalidates rights.
+The reader never begins or ends a transaction.

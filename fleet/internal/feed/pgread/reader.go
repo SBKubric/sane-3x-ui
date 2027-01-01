@@ -1,8 +1,9 @@
 // Package pgread loads one request's handoff.Records from a single read-only
 // PostgreSQL transaction: the E08 publication lookup row plus two trusted
 // callbacks (current owner authority, protected object provenance) that run
-// inside that same transaction. It opens no listener, writes nothing, keeps no
-// state between requests and imports no database driver.
+// inside that same transaction. The separate RecordUsage writer stores a
+// confirmed publication pair atomically. This package opens no listener,
+// keeps no state between requests and imports no database driver.
 package pgread
 
 import (
