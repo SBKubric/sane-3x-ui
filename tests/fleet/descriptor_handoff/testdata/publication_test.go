@@ -123,6 +123,11 @@ func newCatalogLab(t *testing.T, ctx context.Context) *pgLab {
 	return freshPGLab(t, ctx, "fleet_catalog_test")
 }
 
+func newCatalogFeedLab(t *testing.T, ctx context.Context) *pgLab {
+	t.Helper()
+	return freshPGLab(t, ctx, "fleet_catalog_feed_test")
+}
+
 // Only the fixed disposable databases created by postgres.sh are allowed.
 func freshPGLab(t *testing.T, ctx context.Context, expectedDB string) *pgLab {
 	t.Helper()
@@ -141,7 +146,7 @@ func freshPGLab(t *testing.T, ctx context.Context, expectedDB string) *pgLab {
 		t.Fatal("test context must be bounded")
 	}
 	switch expectedDB {
-	case "fleet_publication_test", "fleet_finite_test", "fleet_catalog_test":
+	case "fleet_publication_test", "fleet_finite_test", "fleet_catalog_test", "fleet_catalog_feed_test":
 	default:
 		t.Fatal("unrecognized disposable database")
 	}
@@ -645,7 +650,7 @@ func (l *pgLab) noStoredIn(t *testing.T, rec *httptest.ResponseRecorder) {
 	for k, v := range rec.Header() {
 		all += k + strings.Join(v, "")
 	}
-	for _, s := range append(slices.Clone(l.secrets), pgPubAccount, pgPubSubscription, "fleet_feed", "fleet_publication_test", "fleet_finite_test", "fleet_catalog_test", "/var/run") {
+	for _, s := range append(slices.Clone(l.secrets), pgPubAccount, pgPubSubscription, "fleet_feed", "fleet_publication_test", "fleet_finite_test", "fleet_catalog_test", "fleet_catalog_feed_test", "/var/run") {
 		if strings.Contains(all, s) {
 			t.Fatal("a stored or database value reached a failure response")
 		}

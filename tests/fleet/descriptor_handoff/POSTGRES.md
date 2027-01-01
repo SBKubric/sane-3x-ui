@@ -42,7 +42,7 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    `control/operations`, `managed/profile`
    and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
    `fleet` module with the original `go.mod`/`go.sum`.
-2. Copies the six base tests and the publication, usage, reopen, finite and catalog tests into
+2. Copies the six base tests and the publication, usage, reopen, finite, catalog and catalog-feed tests into
    `internal/descriptorhandoff`.
 3. `go vet` with each tag set, then `go test -c -race` with both tags.
 4. Starts a pinned-image container (same lifecycle as `usage_handoff/run.sh`):
@@ -64,7 +64,17 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    two concurrent writers, suppressed inserts and a commit-time refusal. Real
    grants and usage submissions are checked against the new subscription ID;
    the authorizer is synthetic. No public endpoint or database role is enabled.
-   Requires `--- PASS`, rejects any SKIP, and queries all three databases for
+   `TestCatalogFeed` uses a fourth empty database, `fleet_catalog_feed_test`.
+   It creates a finite catalog subscription and remaps copies of the synthetic
+   inputs to its IDs before profile issuance and the original descriptor checks.
+   Both output formats use the same stored proof as the ledger advances. A held
+   connection leaves just one connection for a bounded request, so a separate
+   pool lookup cannot silently substitute for reading within the transaction.
+   The test also checks catalog restrictions and mismatches, using direct SQL
+   only in its disposable database to exercise state changes. The authenticated
+   caller, service authorization, clock, protected objects and reporter roster
+   are synthetic; this does not exercise a live URL or data-plane enforcement.
+   Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,200,201,202,203,300,301}`.
 8. On every exit removes only the container whose id matches the saved cidfile
