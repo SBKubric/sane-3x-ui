@@ -72,3 +72,54 @@ Only `Protected.Missing` conveys confirmed absence.
   actually stored `Ref` and `Publication.Key`.
 - The caller supplies a trusted context deadline. No state is kept across
   requests. Clock, authentication and authorization stay in `delivery`.
+
+## Opt-in covered usage (`usage.go`)
+
+```go
+type UsageProof struct{ /* unexported fields only */ }
+func ConfirmUsage(ctx context.Context, tx *sql.Tx, key handoff.PublicationKey, receipt *feed.Receipt, coverage pgusage.Coverage) (UsageProof, error)
+type UsageSource func(context.Context, *sql.Tx, delivery.ReadKey) (handoff.OwnerView, UsageProof, pgusage.Coverage, error)
+func CoveredOwner(source UsageSource, now func() time.Time) OwnerReader
+```
+
+Use it as `New(db, CoveredOwner(source, now), object)`. It is numeric usage
+proof internal to the trusted owner process: not durable, never cached or
+serialized, never a grant, and it registers no route. The managed handler keeps
+its independent checks and reauthentication.
+
+The proof is trusted-only and held in process memory, so it is lost on
+restart. Never derive a past proof by treating a current database snapshot as
+a historical read.
+
+`ConfirmUsage` runs at trusted publication time, with an independently
+confirmed receipt, and the proof is kept only after publication succeeded. It
+requires a valid key, a receipt matching the key scope and revision with a
+canonical watermark, `AsOf` < `ValidUntil`, any expiry after `AsOf`, coverage
+for the same subscription valid through `receipt.ValidUntil`, and
+`pgusage.ReadCovered` at `receipt.AsOf` returning numeric totals with a nonzero
+observed time that equal `Header.Usage` exactly. The proof freezes the key,
+a deep copy of the receipt (including expiry), the epoch and the reporters.
+It is not a time-travel query, and the zero proof is invalid.
+
+`CoveredOwner` resolves the source once per read in the caller's transaction and
+admits its owner view unchanged only if:
+
+- the receipt equals the proof's receipt field by field, the scope and object
+  match, the current authority watermark equals the receipt's, and the
+  coverage subscription and epoch match;
+- the injected `now` is in `[AsOf, ValidUntil)` and coverage stays valid
+  through `receipt.ValidUntil`. `now` must be the same trusted clock delivery
+  uses, because delivery overwrites `Context.Now`; the source's value is ignored;
+- every original reporter remains with the same identity and generation and a
+  floor no lower (streams may be added or reordered);
+- `pgusage.ReadCovered` at `now` is numeric and neither direction nor
+  `ObservedAt` regressed. Larger totals are accepted and the snapshot and
+  header are never updated;
+- the clock does not move backward or past expiry before return.
+
+The clock is checked only against `receipt.ValidUntil`. Entitlement
+`ExpiresAt` and revocation are enforced by the owner and by `feed.Project` at
+delivery, not here. Authentication, header validation and profile checks also
+stay with the source and `feed.Project`. All failures, including cancellation
+and nil dependencies, return zero and exactly `feed.ErrUntrustedSnapshot`
+without causes or logging. The transaction is never opened or ended here.

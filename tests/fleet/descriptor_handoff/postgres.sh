@@ -20,7 +20,7 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
+for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
   fleet/migrations/e08/0300_published_projection.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
@@ -150,6 +150,7 @@ timeout 180 docker --host=unix:///var/run/docker.sock exec --user postgres "$id"
   /tmp/publication-parent.test -test.v -test.timeout=120s -test.run="^${named}\$" | tee "$scratch/${named}.log"
 grep -q "^--- PASS: ${named} " "$scratch/${named}.log"
 grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage " "$scratch/${named}.log"
+grep -Eq "^[[:space:]]+--- PASS: ${named}/covered_feed " "$scratch/${named}.log"
 grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage/reporter_coverage " "$scratch/${named}.log"
 if grep -Eq '^\s*--- SKIP|^SKIP|\[no tests to run\]' "$scratch/${named}.log"; then
   printf '%s\n' 'Journey was skipped' >&2
