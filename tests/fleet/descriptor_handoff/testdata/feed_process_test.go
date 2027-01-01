@@ -96,6 +96,14 @@ func startDualFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey
 // (/json) checkers; the expected body is given per call.
 func startVariableFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []byte, now time.Time, b64 bool) (list func(int, string), config func(int, string), stop func()) {
 	t.Helper()
+	return startUsageFeedProcess(t, ctx, sub, sealKey, now, b64, func() string { return finiteHeader })
+}
+
+// startUsageFeedProcess is startVariableFeedProcess with the expected
+// Subscription-Userinfo value supplied per successful (200) response; userinfo
+// is never evaluated for failure expectations.
+func startUsageFeedProcess(t *testing.T, ctx context.Context, sub string, sealKey []byte, now time.Time, b64 bool, userinfo func() string) (list func(int, string), config func(int, string), stop func()) {
+	t.Helper()
 	line, err := json.Marshal(feedProcInput{OwnerID: catOwnerA, TargetID: catTargetA, SubscriptionID: sub,
 		Key: catDirKey(), SealKey: sealKey, Probe: catDirProbe, Now: now.UTC(), Base64: b64})
 	if err != nil || len(line)+1 > 8192 {
@@ -261,8 +269,15 @@ func startVariableFeedProcess(t *testing.T, ctx context.Context, sub string, sea
 		code, b, h := fetch(prefix)
 		switch want {
 		case http.StatusOK:
-			if code != http.StatusOK || b != wantBody ||
-				!slices.Equal(h.Values("Subscription-Userinfo"), []string{finiteHeader}) ||
+			if code != http.StatusOK || userinfo == nil {
+				t.Fatal("feed process success response was unexpected")
+			}
+			wantInfo := userinfo()
+			if wantInfo == "" {
+				t.Fatal("feed process expected userinfo was empty")
+			}
+			if b != wantBody ||
+				!slices.Equal(h.Values("Subscription-Userinfo"), []string{wantInfo}) ||
 				len(h.Values("Cache-Control")) != 1 || h.Get("Cache-Control") != "no-store, private" ||
 				len(h.Values("Vary")) != 1 || h.Get("Vary") != "User-Agent" ||
 				h.Get("Content-Type") != "text/plain; charset=utf-8" || len(h.Values("Location")) != 0 {

@@ -717,7 +717,13 @@ func catFeedEndpointTLS(t *testing.T, ctx context.Context, l *pgLab, fa *catFeed
 	}
 }
 
-func TestCatalogFeed(t *testing.T) {
+func TestCatalogFeed(t *testing.T) { runCatalogFeed(t, false) }
+
+// TestCatalogUsageRefresh runs the same journey in a separate fresh container,
+// then performs the paired 17 -> 19 usage refresh instead of the later controls.
+func TestCatalogUsageRefresh(t *testing.T) { runCatalogFeed(t, true) }
+
+func runCatalogFeed(t *testing.T, refresh bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 170*time.Second)
 	defer cancel()
 	l := newCatalogFeedLab(t, ctx)
@@ -1441,7 +1447,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)`, ckKey.AccountID, ckKey.SubscriptionID, ckK
 		}
 		// One dual child (same scope and clock) stays alive through the later
 		// sequences; its list checks are the earlier ones.
-		list, config, stop := startVariableFeedProcess(t, ctx, sub, sealKey, clock, false)
+		userinfo := finiteHeader
+		list, config, stop := startUsageFeedProcess(t, ctx, sub, sealKey, clock, false, func() string { return userinfo })
 		defer stop()
 		// check keeps every earlier list check: the full A+B body on 200, none otherwise.
 		check := func(code int) {
@@ -1597,6 +1604,275 @@ PERFORM pg_catalog.nextval('public.fleet_avail_probe_hits'::pg_catalog.regclass)
 		avSetup("availability probe revoke", `REVOKE ALL ON FUNCTION public.fleet_avail_probe() FROM PUBLIC`)
 		avSetup("availability probe trigger", `CREATE TRIGGER fleet_avail_probe BEFORE INSERT ON fleet_feed.owner_checkpoint
 FOR EACH ROW EXECUTE FUNCTION public.fleet_avail_probe()`)
+		if refresh {
+			const newRev = "9007199254741904"
+			const h19 = "upload=0; download=19; total=20; expire=0"
+			pub := frlConnect(t, frlPublisher)
+			bef := pgread.UsageGeneration{List: ckView, Config: jview, Coverage: cover()}
+			oldRefs := [2]string{ref, jRef}
+			newRefs := [2]string{pinnedRef(1911), pinnedRef(1912)}
+			l.secrets = append(l.secrets, newRefs[0], newRefs[1])
+
+			// Real usage 17 -> 19 (one exact event replay); the old approvals stay at 17.
+			apply(901, 2, 2)
+			apply(901, 2, 2)
+			balance("refresh at 19", 19, 1)
+			floor = 2
+			check(http.StatusOK)
+			config(http.StatusOK, catFeedJSONWant)
+
+			mkAfter := func(v handoff.OwnerView, k handoff.PublicationKey, obj string) (handoff.OwnerView, handoff.PublicationKey) {
+				t.Helper()
+				out := v
+				rcp := *v.Authority.Receipt
+				rcp.Revision = newRev
+				rcp.AsOf = clock
+				rcp.Header.Usage.DownBytes = "19"
+				out.Authority.Receipt = &rcp
+				out.ObjectID = obj
+				nk := k
+				nk.Revision, nk.ObjectID = newRev, obj
+				return out, nk
+			}
+			aL, nkL := mkAfter(ckView, pk, "fixture-pg-catalog-feed-object-2")
+			aJ, nkJ := mkAfter(jview, jpk, "fixture-json-object-2")
+			l.secrets = append(l.secrets, aL.ObjectID, aJ.ObjectID)
+			aft := pgread.UsageGeneration{List: aL, Config: aJ, Coverage: cover()}
+
+			var proofs [2]pgread.UsageProof
+			func() {
+				cctx, ccancel := context.WithTimeout(ctx, 30*time.Second)
+				defer ccancel()
+				ctx3, err := l.db.BeginTx(cctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+				pgMust(t, err, "begin refresh confirmation")
+				defer func() { _ = ctx3.Rollback() }()
+				var e1, e2 error
+				proofs[0], e1 = pgread.ConfirmUsage(cctx, ctx3, nkL, aL.Authority.Receipt, cover())
+				proofs[1], e2 = pgread.ConfirmUsage(cctx, ctx3, nkJ, aJ.Authority.Receipt, cover())
+				pgMust(t, e1, "confirm refresh list usage")
+				pgMust(t, e2, "confirm refresh JSON usage")
+			}()
+			stage := func(p [2]pgread.UsageProof) (pgread.UsageRefresh, error) {
+				t.Helper()
+				sctx, scancel := context.WithTimeout(ctx, 60*time.Second)
+				defer scancel()
+				return sealer.StageUsageRefresh(sctx, pub, bef, aft, p, oldRefs, newRefs, 1, clock)
+			}
+			counts := func(step string, want int) {
+				t.Helper()
+				if poolCounts() != [3]int{want, want, want} {
+					t.Fatal("unexpected publication table counts: " + step)
+				}
+			}
+			for step, p := range map[string][2]pgread.UsageProof{
+				"zero proofs":    {},
+				"swapped proofs": {proofs[1], proofs[0]},
+			} {
+				tok, err := stage(p)
+				if err != feed.ErrUntrustedSnapshot || !reflect.DeepEqual(tok, pgread.UsageRefresh{}) {
+					t.Fatal("expected the fixed staging refusal: " + step)
+				}
+				counts(step, 2)
+			}
+			tok, err := stage(proofs)
+			pgMust(t, err, "stage refresh")
+			if _, err := stage(proofs); err != nil {
+				t.Fatal("exact staging retry failed")
+			}
+			counts("staged", 4)
+			newRows := [][]string{l.stored(t, nkL), l.stored(t, nkJ)}
+			newSealed := [][]byte{sealedByRf(newRefs[0]), sealedByRf(newRefs[1])}
+			sameStored := func(step string) {
+				t.Helper()
+				if !slices.Equal(l.stored(t, pk), storedBefore) || !slices.Equal(l.stored(t, jpk), jRow) ||
+					!slices.Equal(sealedByRf(ref), sealed) || !slices.Equal(sealedByRf(jRef), jSealed) ||
+					!slices.Equal(l.stored(t, nkL), newRows[0]) || !slices.Equal(l.stored(t, nkJ), newRows[1]) ||
+					!slices.Equal(sealedByRf(newRefs[0]), newSealed[0]) || !slices.Equal(sealedByRf(newRefs[1]), newSealed[1]) {
+					t.Fatal("a stored publication changed: " + step)
+				}
+			}
+			sameStored("staged")
+			check(http.StatusOK)
+			config(http.StatusOK, catFeedJSONWant)
+			balance("refresh staged", 19, 1)
+			t.Log("refresh: staged at 17")
+
+			reader := frlConnect(t, frlReader)
+			authStore := catalog.New(reader, fa.fn)
+			fixedClock := func() time.Time { return clock }
+			liveOnline := func(context.Context) bool { return ckOnline }
+			actWith := func(c context.Context, ad, rd *sql.DB, st *catalog.Store, now func() time.Time, on func(context.Context) bool) error {
+				return pgread.ActivateUsageRefresh(c, ad, rd, st, tok, now, on)
+			}
+			act := func() error {
+				actx, acancel := context.WithTimeout(ctx, 30*time.Second)
+				defer acancel()
+				return actWith(actx, authorityDB, reader, authStore, fixedClock, liveOnline)
+			}
+			// Second insert suppressed by the existing trigger: the pair rolls back.
+			if err := act(); err != feed.ErrUntrustedSnapshot {
+				t.Fatal("expected the failed activation to be refused")
+			}
+			var rh int64
+			var rcalled bool
+			pgMust(t, l.db.QueryRowContext(ctx, `SELECT last_value, is_called FROM public.fleet_avail_probe_hits`).Scan(&rh, &rcalled), "availability trigger hits")
+			avSetup("drop availability trigger", `DROP TRIGGER fleet_avail_probe ON fleet_feed.owner_checkpoint`)
+			avSetup("drop availability function", `DROP FUNCTION public.fleet_avail_probe()`)
+			avSetup("drop availability sequence", `DROP SEQUENCE public.fleet_avail_probe_hits`)
+			if !rcalled || rh != 1 || seqRows(2) != 0 {
+				t.Fatal("the failing second insert was not reached exactly once or left a partial write")
+			}
+			check(http.StatusOK)
+			config(http.StatusOK, catFeedJSONWant)
+			sameStored("rolled back")
+			t.Log("refresh: pair rolled back")
+
+			// The rollback left both endpoints, stored rows and counts untouched.
+			counts("after trigger rollback", 4)
+			check(http.StatusOK)
+			config(http.StatusOK, catFeedJSONWant)
+
+			// Guard controls: each failure is the fixed error and publishes nothing at 2.
+			refuse := func(step string, c context.Context, ad, rd *sql.DB, st *catalog.Store, now func() time.Time, on func(context.Context) bool) {
+				t.Helper()
+				if err := actWith(c, ad, rd, st, now, on); err != feed.ErrUntrustedSnapshot {
+					t.Fatal("expected the fixed activation refusal: " + step)
+				}
+				if seqRows(2) != 0 {
+					t.Fatal("a refused activation published a checkpoint: " + step)
+				}
+			}
+			gctx, gcancel := context.WithTimeout(ctx, 60*time.Second)
+			defer gcancel()
+			ckOnline = false
+			refuse("writer offline", gctx, authorityDB, reader, authStore, fixedClock, liveOnline)
+			ckOnline = true
+			scope0 := catalog.Scope{OwnerID: catOwnerA, TargetID: catTargetA}
+			fa.set(scope0, errCatFeedAuth)
+			refuse("authorizer denial", gctx, authorityDB, reader, authStore, fixedClock, liveOnline)
+			fa.set(scope0, nil)
+			refuse("callback panic", gctx, authorityDB, reader, authStore, fixedClock, func(context.Context) bool { panic("fixture") })
+			samples := 0
+			refuse("late online loss", gctx, authorityDB, reader, authStore, fixedClock, func(context.Context) bool {
+				samples++
+				return samples < 4
+			})
+			if samples != 4 {
+				t.Fatal("expected exactly four online samples before the late loss")
+			}
+			ticks := 0
+			refuse("clock rollback", gctx, authorityDB, reader, authStore, func() time.Time {
+				ticks++
+				if ticks == 1 {
+					return clock
+				}
+				return clock.Add(-time.Nanosecond)
+			}, liveOnline)
+			cctx, ccancel := context.WithCancel(gctx)
+			refuse("cancellation in callback", cctx, authorityDB, reader, authStore, fixedClock, func(context.Context) bool {
+				ccancel()
+				return true
+			})
+			ccancel()
+			refuse("nil reader", gctx, authorityDB, nil, authStore, fixedClock, liveOnline)
+			refuse("same pool", gctx, authorityDB, authorityDB, authStore, fixedClock, liveOnline)
+			refuse("token expiry", gctx, authorityDB, reader, authStore, func() time.Time { return aL.Authority.Receipt.ValidUntil }, liveOnline)
+			refuse("no deadline", context.Background(), authorityDB, reader, authStore, fixedClock, liveOnline)
+			refuse("nil online", gctx, authorityDB, reader, authStore, fixedClock, nil)
+			refuse("nil clock", gctx, authorityDB, reader, authStore, nil, liveOnline)
+			refuse("nil store", gctx, authorityDB, reader, nil, fixedClock, liveOnline)
+			lctx, lcancel := context.WithCancel(gctx)
+			lsamples := 0
+			refuse("cancellation on second online sample", lctx, authorityDB, reader, authStore, fixedClock, func(context.Context) bool {
+				lsamples++
+				if lsamples == 2 {
+					lcancel()
+				}
+				return true
+			})
+			lcancel()
+			if lsamples < 2 {
+				t.Fatal("expected the second online sample before the cancellation")
+			}
+			// A currently disabled subscription is refused before any fresh activation.
+			const disableSub = `UPDATE fleet_core.subscription SET enabled = false WHERE id = $1`
+			const enableSub = `UPDATE fleet_core.subscription SET enabled = true WHERE id = $1`
+			_, derr := l.db.ExecContext(ctx, disableSub, sub)
+			pgMust(t, derr, "disable subscription before activation")
+			disBefore := fa.n()
+			refuse("disabled subscription", gctx, authorityDB, reader, authStore, fixedClock, liveOnline)
+			disAuths := fa.n() - disBefore
+			_, rerr := l.db.ExecContext(ctx, enableSub, sub)
+			pgMust(t, rerr, "restore subscription after activation refusal")
+			if disAuths < 1 {
+				t.Fatal("expected at least one independent catalog authorization for the disabled subscription")
+			}
+			counts("after refused activations", 4)
+			check(http.StatusOK)
+			config(http.StatusOK, catFeedJSONWant)
+			sameStored("after refused activations")
+			balance("refresh refused", 19, 1)
+			var refusedLedger int
+			pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM fleet_accounting.ledger WHERE subscription_id = $1`, sub).Scan(&refusedLedger), "ledger count")
+			if refusedLedger != 1 {
+				t.Fatal("expected exactly one ledger")
+			}
+			t.Log("refresh guard: live checks and late rollback")
+
+			authBefore := fa.n()
+			pgMust(t, act(), "activate refresh")
+			if fa.n()-authBefore != 2 || fa.unexpected() != 0 {
+				t.Fatal("expected exactly two fresh authorizations on activation")
+			}
+			if seqRows(2) != 2 {
+				t.Fatal("expected exactly two rows at sequence 2")
+			}
+			userinfo = h19
+			check(http.StatusOK)
+			config(http.StatusOK, catFeedJSONWant)
+			fa.set(scope0, errCatFeedAuth)
+			if err := act(); err != feed.ErrUntrustedSnapshot {
+				t.Fatal("a replay bypassed the fresh authorizer")
+			}
+			fa.set(scope0, nil)
+			pgMust(t, act(), "replay activation")
+			if seqRows(2) != 2 || seqRows(3) != 0 {
+				t.Fatal("a replayed activation changed the checkpoints")
+			}
+			t.Log("refresh guard: replay reauthorized")
+			rl, rc3, rstop := startUsageFeedProcess(t, ctx, sub, sealKey, clock, true, func() string { return h19 })
+			rl(http.StatusOK, body(true))
+			rc3(http.StatusOK, catFeedJSONWant)
+			rstop()
+			balance("refresh at 19 after activation", 19, 1)
+			t.Log("refresh: both at 19")
+
+			// Availability B advances on the AFTER views; the consumed token is stale.
+			setAvail("refresh mark B unavailable", aL, aJ, 2, "UNAVAILABLE", nil)
+			if seqRows(3) != 2 {
+				t.Fatal("expected exactly two rows at sequence 3")
+			}
+			list(http.StatusOK, bodyA(false))
+			config(http.StatusOK, onlyA)
+			if err := act(); err != feed.ErrUntrustedSnapshot {
+				t.Fatal("expected the stale activation to be refused")
+			}
+			if seqRows(2) != 2 || seqRows(3) != 2 || seqRows(4) != 0 {
+				t.Fatal("a stale activation changed the checkpoints")
+			}
+			list(http.StatusOK, bodyA(false))
+			config(http.StatusOK, onlyA)
+			var nl int
+			pgMust(t, l.db.QueryRowContext(ctx, `SELECT count(*) FROM fleet_accounting.ledger WHERE subscription_id = $1`, sub).Scan(&nl), "ledger count")
+			if nl != 1 {
+				t.Fatal("expected exactly one ledger")
+			}
+			balance("refresh final", 19, 1)
+			counts("final", 4)
+			sameStored("final")
+			t.Log("refresh: stale activation refused")
+			return
+		}
 		setAvail("failed second insert", ckView, jview, 1, "UNAVAILABLE", feed.ErrUntrustedSnapshot)
 		var probeHits int64
 		var probeCalled bool
@@ -1746,6 +2022,9 @@ FOR EACH ROW EXECUTE FUNCTION public.fleet_avail_probe()`)
 		sees("held after sequence 5", held, "17")
 		pgMust(t, held.Rollback(), "end held")
 	}()
+	if refresh {
+		return
+	}
 	catFeedBearerPass(t, ctx, l, m, fa, func(a delivery.Authenticator, b64 bool) http.Handler {
 		return handoff.NewManaged(handoff.ManagedConfig{
 			Authenticator: a,

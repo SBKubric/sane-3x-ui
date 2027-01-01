@@ -159,7 +159,23 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,5,200,201,202,203,300,301,302,303,304}`.
-8. On every exit removes only the container whose id matches the saved cidfile
+8. After verifying teardown of the first cluster, starts a **fresh** isolated
+   PostgreSQL container with the same verified executables but a separate
+   container ID file. `TestCatalogUsageRefresh` recreates the catalog fixture
+   and the three cluster-wide roles. One committed usage event moves the ledger
+   from 17 spent / 3 reserved to 19 / 1. Its replay is a no-op. Both served
+   headers remain at 17 until two staged objects have been activated. The
+   existing trigger suppresses the second checkpoint insert once; the test
+   checks a rollback. A writer outage right before commit, a denied catalog
+   read, a disabled subscription, cancellation, expiry and clock rollback must
+   also leave both old checkpoints in place. Successful activation reauthorizes
+   each format; a later denied replay is not a success. The test then
+   reads 19 on both paths in the same child,
+   retries the activation and checks Base64 and JSON in a new child. Making B
+   unavailable supersedes the refresh: replay cannot bring back B. The old
+   objects and new objects stay immutable. The new database ledger is read
+   independently. The earlier test of 17 served at a current 19 is unchanged.
+9. On every exit removes only the container whose id matches the saved cidfile
    and label, verifies none remain, and prints `PG teardown confirmed`
    (or fails with `unconfirmed`).
 

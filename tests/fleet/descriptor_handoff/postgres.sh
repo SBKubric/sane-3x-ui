@@ -123,34 +123,38 @@ finish(){
   exit "$rc"
 }
 trap finish EXIT
-id=$(dock run --rm --detach --cidfile "$cidfile" --pull=never --network=none --cpus=2 --memory=1g --label "$label" --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,size=256m -e PGDATA=/var/lib/postgresql/data/pgdata -e POSTGRES_HOST_AUTH_METHOD=trust "$image" -c listen_addresses= -c unix_socket_directories=/var/run/postgresql)
-started=$(owned)
-[[ $id =~ ^[0-9a-f]{64}$ && $started == "$id" && $(<"$cidfile") == "$id" ]]
-# Independent verification of label, network isolation, no published ports and no bind mounts.
-test "$(dock inspect --format "{{index .Config.Labels \"$name\"}}" "$id")" = "$(basename "$scratch")"
-test "$(dock inspect --format '{{.HostConfig.NetworkMode}}' "$id")" = none
-test "$(dock inspect --format '{{len .NetworkSettings.Ports}}' "$id")" = 0
-mounts=$(dock inspect --format '{{range .Mounts}}{{.Type}} {{end}}' "$id")
-[[ $mounts != *bind* ]]
-run(){ dock exec --user postgres "$id" "$@"; }
-ready=no
-for i in {1..60};do if run sh -ec 'read -r name < /proc/1/comm; test "$name" = postgres; pg_isready -q -U postgres';then ready=yes;break;fi;sleep 0.3;done
-test "$ready" = yes
-check=$(run psql -X -w -At -d postgres -c "SELECT current_setting('server_version_num'),current_setting('listen_addresses'),inet_server_addr() IS NULL;")
-test "$check" = '170005||t';printf 'postgres=17.5, unix socket only\n'
-run createdb fleet_publication_test
+start_cluster() {
+  id=$(dock run --rm --detach --cidfile "$cidfile" --pull=never --network=none --cpus=2 --memory=1g --label "$label" --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,size=256m -e PGDATA=/var/lib/postgresql/data/pgdata -e POSTGRES_HOST_AUTH_METHOD=trust "$image" -c listen_addresses= -c unix_socket_directories=/var/run/postgresql)
+  started=$(owned)
+  [[ $id =~ ^[0-9a-f]{64}$ && $started == "$id" && $(<"$cidfile") == "$id" ]]
+  # Independent verification of label, network isolation, no published ports and no bind mounts.
+  test "$(dock inspect --format "{{index .Config.Labels \"$name\"}}" "$id")" = "$(basename "$scratch")"
+  test "$(dock inspect --format '{{.HostConfig.NetworkMode}}' "$id")" = none
+  test "$(dock inspect --format '{{len .NetworkSettings.Ports}}' "$id")" = 0
+  mounts=$(dock inspect --format '{{range .Mounts}}{{.Type}} {{end}}' "$id")
+  [[ $mounts != *bind* ]]
+  run(){ dock exec --user postgres "$id" "$@"; }
+  ready=no
+  for i in {1..60};do if run sh -ec 'read -r name < /proc/1/comm; test "$name" = postgres; pg_isready -q -U postgres';then ready=yes;break;fi;sleep 0.3;done
+  test "$ready" = yes
+  check=$(run psql -X -w -At -d postgres -c "SELECT current_setting('server_version_num'),current_setting('listen_addresses'),inet_server_addr() IS NULL;")
+  test "$check" = '170005||t';printf 'postgres=17.5, unix socket only\n'
 
-croot=/tmp/handoff-contracts
-run mkdir -m 755 "$croot"
-dock cp "$bin" "$id:/tmp/publication-parent.test"
-dock cp "$lab" "$id:/tmp/fleet-feed-lab"
-run test -x /tmp/fleet-feed-lab
-test "$(sha256sum "$lab" | cut -d' ' -f1)" = "$(run sha256sum /tmp/fleet-feed-lab | cut -d' ' -f1)"
-dock cp "$stage/." "$id:$croot"
-run test -x /tmp/publication-parent.test
-for f in "${files[@]}"; do run test -r "$croot/$f"; done
-test "$(run find "$croot" -type f | wc -l)" = 4
-printf 'Fixtures readable by the test user\n'
+  croot=/tmp/handoff-contracts
+  run mkdir -m 755 "$croot"
+  dock cp "$bin" "$id:/tmp/publication-parent.test"
+  dock cp "$lab" "$id:/tmp/fleet-feed-lab"
+  run test -x /tmp/fleet-feed-lab
+  test "$(sha256sum "$lab" | cut -d' ' -f1)" = "$(run sha256sum /tmp/fleet-feed-lab | cut -d' ' -f1)"
+  dock cp "$stage/." "$id:$croot"
+  run test -x /tmp/publication-parent.test
+  for f in "${files[@]}"; do run test -r "$croot/$f"; done
+  test "$(run find "$croot" -type f | wc -l)" = 4
+  printf 'Fixtures readable by the test user\n'
+
+}
+start_cluster
+run createdb fleet_publication_test
 
 run_case() {
   local named=$1
@@ -182,3 +186,14 @@ test "$(run psql -X -w -At -d fleet_finite_test -c 'SELECT array_agg(version ORD
 test "$(run psql -X -w -At -d fleet_catalog_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303,304}'
 test "$(run psql -X -w -At -d fleet_catalog_feed_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303,304}'
 printf 'Fourteen migration entries verified in separate session\n'
+
+# The authority and publisher roles are cluster-wide. Re-use the verified
+# test executables, but never the first cluster or its container ID file.
+cleanup
+id=''
+cidfile=$scratch/refresh.id
+start_cluster
+run createdb fleet_catalog_feed_test
+run_case TestCatalogUsageRefresh
+test "$(run psql -X -w -At -d fleet_catalog_feed_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,5,200,201,202,203,300,301,302,303,304}'
+printf 'Usage refresh ledger verified in separate session\n'

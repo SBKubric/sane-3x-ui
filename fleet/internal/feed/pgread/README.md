@@ -447,3 +447,43 @@ accounting, acknowledgements and live evidence independently on each read.
   only; an in-flight read pinned to an earlier `REPEATABLE READ` snapshot keeps
   its view until it ends, and a new snapshot refuses. Writer loss is a
   separate concern and this source refuses without current online policy.
+
+## Paired usage refresh (online only)
+
+The published header describes the acknowledged snapshot, not an unrestricted
+read of current totals. For a usage-only advance, the trusted owner supplies
+both generations independently, including matching list and JSON approvals,
+unchanged profile authority, higher publication revision, advancing usage and
+reporter floors. Confirm both new receipts against the same current covered
+ledger snapshot with `ConfirmUsage`. The trusted clock must match the new
+`AsOf` at staging; do not use these proofs for historical queries. This path
+cannot extend validity, renew a subscription, change quota or grant a profile.
+
+1. `ObjectCodec.StageUsageRefresh` uses the publisher connection. It reopens
+   both old protected objects and records their successors with fresh object IDs
+   and private references. Content comes from the existing publications, not
+   a new client or node request. The two storage transactions are **not** one
+   transaction: a failure can leave an inactive object. Retain the same trusted
+   inputs for an exact retry. No live checkpoint changes during staging.
+2. `ActivateUsageRefresh` requires separate reader and authority pools, an
+   independently authorized catalog store, a trusted clock and a writer-health
+   callback. The callback must be fast, nonblocking and make no database calls.
+   On **every** attempt, including replay, a read-only repeatable-read transaction
+   verifies the directory and both checkpoint versions, reauthorizes each scope
+   against the live catalog and checks each staged usage proof, coverage, quota
+   and exact usage totals. If spend advanced, prepare a new revision rather than
+   installing the stale header. A rolled-back activation leaves staged rows inert.
+3. The reader transaction closes before the authority transaction begins.
+   This is a snapshot check, **not** atomicity across the catalog, ledger and
+   checkpoint store. Only the two checkpoints advance together. The serializable
+   transaction compares both exact versions and rejects superseded, mixed or
+   withdrawn state. It rechecks writer health and time before the writes and
+   before commit. Neither a check nor the token can guarantee future liveness.
+   Commit errors may be ambiguous: reconcile before retrying; an exact replay
+   rechecks current authority. Already pinned reads keep their original snapshot.
+
+The publisher, reader and authority must use the same trusted primary. The token is
+not a signature, a persistent job, evidence of a complete reporter roster or
+an offline grant. Normal authentication, entitlement, current quota, snapshot
+and ingress checks still run at delivery. There is no background job or public
+endpoint here.
