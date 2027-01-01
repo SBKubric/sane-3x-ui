@@ -13,6 +13,13 @@ fixture. It writes through `pgstore`, checks exact replay, subscription and
 epoch isolation, and holds a read-only snapshot across an independent write.
 It distinguishes unobserved usage and an unexplained starting balance from
 real zeroes, and checks that a finite reservation is not treated as traffic.
+The nested `reporter_coverage` check uses an independently specified roster.
+The snapshot held over the second writer must refuse the two-stream read;
+a fresh snapshot sees both streams. Wrong assignments, missing or unlisted
+contributors, a cursor below its required sequence, expired evidence, and
+unsafe transaction settings yield no counters. Unrelated buckets stay isolated.
+The roster and its validity window are fixture inputs, not inferred from traffic.
+
 The feed still needs current owner authority and evidence that **all** relevant
 reporters are current. The newest event timestamp alone cannot establish that.
 
