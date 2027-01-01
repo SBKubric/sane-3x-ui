@@ -216,22 +216,18 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]an
 			return err
 		}
 
-		var ssCipherType shadowsocks.CipherType
+		// Select the expected message directly. The 2022 account is a
+		// different protobuf type, not a legacy cipher enum value.
 		switch cipher {
 		case "chacha20-poly1305", "chacha20-ietf-poly1305":
-			ssCipherType = shadowsocks.CipherType_CHACHA20_POLY1305
-		case "xchacha20-poly1305", "xchacha20-ietf-poly1305":
-			ssCipherType = shadowsocks.CipherType_XCHACHA20_POLY1305
-		default:
-			ssCipherType = shadowsocks.CipherType_NONE
-		}
-
-		if ssCipherType != shadowsocks.CipherType_NONE {
 			account = serial.ToTypedMessage(&shadowsocks.Account{
-				Password:   password,
-				CipherType: ssCipherType,
+				Password: password, CipherType: shadowsocks.CipherType_CHACHA20_POLY1305,
 			})
-		} else {
+		case "xchacha20-poly1305", "xchacha20-ietf-poly1305":
+			account = serial.ToTypedMessage(&shadowsocks.Account{
+				Password: password, CipherType: shadowsocks.CipherType_XCHACHA20_POLY1305,
+			})
+		default:
 			account = serial.ToTypedMessage(&shadowsocks_2022.ServerConfig{
 				Key:   password,
 				Email: userEmail,

@@ -196,8 +196,8 @@ func (s *SubClashService) buildProxy(inbound *model.Inbound, client model.Client
 		}
 		var inboundSettings map[string]any
 		json.Unmarshal([]byte(inbound.Settings), &inboundSettings)
-		if encryption, ok := inboundSettings["encryption"].(string); ok && encryption != "" {
-			proxy["packet-encoding"] = encryption
+		if encryption, ok := inboundSettings["encryption"].(string); ok && encryption != "" && encryption != "none" {
+			proxy["encryption"] = encryption
 		}
 	case model.Trojan:
 		proxy["type"] = "trojan"

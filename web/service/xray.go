@@ -139,10 +139,14 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	}
 
 	xrayConfig := &xray.Config{}
-	err = json.Unmarshal([]byte(templateConfig), xrayConfig)
+	if err := json.Unmarshal([]byte(templateConfig), xrayConfig); err != nil {
+		return nil, errors.New("invalid Xray configuration template JSON")
+	}
+	outbounds, err := xray.RuntimeOutboundSettings(xrayConfig.OutboundConfigs)
 	if err != nil {
 		return nil, err
 	}
+	xrayConfig.OutboundConfigs = outbounds
 
 	// Side effect kept from upstream: this flushes pending auto-renew /
 	// expiry bookkeeping so the config below is built from current state.
@@ -249,32 +253,14 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 			inbound.Settings = string(modifiedSettings)
 		}
 
-		if len(inbound.StreamSettings) > 0 {
-			// Unmarshal stream JSON
-			var stream map[string]any
-			json.Unmarshal([]byte(inbound.StreamSettings), &stream)
-
-			// Remove the "settings" field under "tlsSettings" and "realitySettings"
-			tlsSettings, ok1 := stream["tlsSettings"].(map[string]any)
-			realitySettings, ok2 := stream["realitySettings"].(map[string]any)
-			if ok1 || ok2 {
-				if ok1 {
-					delete(tlsSettings, "settings")
-				} else if ok2 {
-					delete(realitySettings, "settings")
-				}
-			}
-
-			delete(stream, "externalProxy")
-
-			newStream, err := json.MarshalIndent(stream, "", "  ")
+		inboundConfig := inbound.GenXrayInboundConfig()
+		if len(inboundConfig.StreamSettings) > 0 {
+			stream, err := xray.PrepareRuntimeInboundStreamSettings(inboundConfig.StreamSettings)
 			if err != nil {
 				return nil, err
 			}
-			inbound.StreamSettings = string(newStream)
+			inboundConfig.StreamSettings = stream
 		}
-
-		inboundConfig := inbound.GenXrayInboundConfig()
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *inboundConfig)
 	}
 
@@ -489,12 +475,12 @@ func (s *XrayService) RestartXray(isForce bool) error {
 	lock.Lock()
 	defer lock.Unlock()
 	logger.Debug("restart Xray, force:", isForce)
-	isManuallyStopped.Store(false)
 
 	xrayConfig, err := s.GetXrayConfig()
 	if err != nil {
 		return err
 	}
+	isManuallyStopped.Store(false)
 
 	if proc := procPtr.Load(); proc != nil && proc.IsRunning() {
 		if !isForce && proc.GetConfig().Equals(xrayConfig) && !isNeedXrayRestart.Load() {

@@ -356,9 +356,16 @@ func (s *SubServer) handleJSONList(c *gin.Context, base, subPath, subid, format 
 		passRefusal(c, status, header, body)
 		return
 	}
-	if err != nil || status != http.StatusOK || len(body) == 0 {
+	if err != nil || status != http.StatusOK || (format != jsonListFormat && len(body) == 0) {
 		c.String(http.StatusBadGateway, "subscription unavailable")
 		return
+	}
+	if format == jsonListFormat {
+		var ok bool
+		body, ok = projectUpstreamClientJSON(c, body, true)
+		if !ok {
+			return
+		}
 	}
 	copyHeaders(c, header)
 	c.Header("Profile-Web-Page-Url", s.publicURL(c, subPath, subid))
@@ -391,7 +398,7 @@ func (s *SubServer) pageJSONConfigs(subid string, links int) []string {
 	return configs
 }
 
-// handleJson proxies the JSON subscription straight through.
+// handleJson proxies the JSON subscription, projecting it only on opt-in.
 func (s *SubServer) handleJson(c *gin.Context, subid string) {
 	base, _, jsonPath := s.nextHop()
 	body, header, status, err := s.fetchUpstream(base, jsonPath, subid)
@@ -399,8 +406,12 @@ func (s *SubServer) handleJson(c *gin.Context, subid string) {
 		passRefusal(c, status, header, body)
 		return
 	}
-	if err != nil || status != http.StatusOK || len(body) == 0 {
+	if err != nil || status != http.StatusOK {
 		c.String(http.StatusBadGateway, "subscription unavailable")
+		return
+	}
+	body, ok := projectUpstreamClientJSON(c, body, false)
+	if !ok {
 		return
 	}
 	copyHeaders(c, header)
