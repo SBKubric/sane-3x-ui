@@ -41,7 +41,7 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    `vlesslist`, `handoff`, `pgpublish`, `pgread`), `control/profileack`, `managed/profile`
    and `migrations` (+ `e02`, `e07`, `e08` SQL) into a private copy of the
    `fleet` module with the original `go.mod`/`go.sum`.
-2. Copies the six base tests and the publication, usage and reopen tests into
+2. Copies the six base tests and the publication, usage, reopen and finite tests into
    `internal/descriptorhandoff`.
 3. `go vet` with each tag set, then `go test -c -race` with both tags.
 4. Starts a pinned-image container (same lifecycle as `usage_handoff/run.sh`):
@@ -56,7 +56,9 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    as `postgres` under `env -i` with only
    `FLEET_PUBLICATION_TEST_PG=yes` and `HANDOFF_CONTRACTS_V1=/tmp/handoff-contracts`,
    `-test.timeout=120s` and an outer `timeout 180`.
-7. Requires `--- PASS`, rejects any SKIP, and queries
+7. Creates a second empty database `fleet_finite_test` in the same container
+   for `TestFiniteFeedDebit`, also under `env -i` and the same deadlines.
+   Requires `--- PASS`, rejects any SKIP, and queries both databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,200,201,202,203,300,301}`.
 8. On every exit removes only the container whose id matches the saved cidfile
@@ -82,6 +84,15 @@ It reconstructs the synthetic owner and object independently, reads 22 bytes
 from the ledger and serves the original 17-byte header in both formats. A
 raised floor must refuse before object access. This is a reader process
 restart check, not a database restart or a production recovery exercise.
+
+`TestFiniteFeedDebit` uses the real grant and usage APIs with two issuers,
+each holding 10 of 20 bytes. Direct ledger checks distinguish reservations
+from spending. With 17 and then 19 spent, both formats still serve the original
+17-byte header and both profiles. At 20 spent, including an exact replay, the
+verified request returns 403 with no subscription header or client data. An
+unconfirmed sequence instead returns 503, even at exhaustion. The owner and
+profiles are synthetic. This does not measure live traffic or access cutoff
+on an already connected client.
 
 The coordinate-only fixture uses `pgpublish.Record`; raw SQL for failure
 injection stays inside the disposable database. The test

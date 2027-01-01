@@ -110,6 +110,17 @@ type pgLab struct {
 
 func newPGLab(t *testing.T, ctx context.Context) *pgLab {
 	t.Helper()
+	return freshPGLab(t, ctx, false)
+}
+
+func newFiniteLab(t *testing.T, ctx context.Context) *pgLab {
+	t.Helper()
+	return freshPGLab(t, ctx, true)
+}
+
+// Only the two fixed disposable databases created by postgres.sh are allowed.
+func freshPGLab(t *testing.T, ctx context.Context, finite bool) *pgLab {
+	t.Helper()
 	if os.Getenv("FLEET_PUBLICATION_TEST_PG") != "yes" {
 		t.Fatal("isolated PG fixture required")
 	}
@@ -124,7 +135,12 @@ func newPGLab(t *testing.T, ctx context.Context) *pgLab {
 	if !pgBounded(ctx) {
 		t.Fatal("test context must be bounded")
 	}
-	db, err := sql.Open("postgres", pgPubDSN)
+	dsn, expectedDB := pgPubDSN, "fleet_publication_test"
+	if finite {
+		expectedDB = "fleet_finite_test"
+		dsn = strings.Replace(pgPubDSN, "dbname=fleet_publication_test ", "dbname=fleet_finite_test ", 1)
+	}
+	db, err := sql.Open("postgres", dsn)
 	pgMust(t, err, "open")
 	t.Cleanup(func() { _ = db.Close() })
 	db.SetMaxOpenConns(2)
@@ -132,8 +148,8 @@ func newPGLab(t *testing.T, ctx context.Context) *pgLab {
 	var ok bool
 	pgMust(t, db.QueryRowContext(ctx, `SELECT current_setting('server_version_num') = '170005'
  AND inet_server_addr() IS NULL AND current_setting('listen_addresses') = ''
- AND current_database() = 'fleet_publication_test' AND current_user = 'postgres' AND session_user = 'postgres'
- AND current_setting('transaction_read_only') = 'off'`).Scan(&ok), "fixture identity")
+ AND current_database() = $1 AND current_user = 'postgres' AND session_user = 'postgres'
+ AND current_setting('transaction_read_only') = 'off'`, expectedDB).Scan(&ok), "fixture identity")
 	if !ok {
 		t.Fatal("unexpected DB fixture")
 	}
@@ -623,7 +639,7 @@ func (l *pgLab) noStoredIn(t *testing.T, rec *httptest.ResponseRecorder) {
 	for k, v := range rec.Header() {
 		all += k + strings.Join(v, "")
 	}
-	for _, s := range append(slices.Clone(l.secrets), pgPubAccount, pgPubSubscription, "fleet_feed", "fleet_publication_test", "/var/run") {
+	for _, s := range append(slices.Clone(l.secrets), pgPubAccount, pgPubSubscription, "fleet_feed", "fleet_publication_test", "fleet_finite_test", "/var/run") {
 		if strings.Contains(all, s) {
 			t.Fatal("a stored or database value reached a failure response")
 		}

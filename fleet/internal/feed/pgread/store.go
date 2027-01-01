@@ -144,6 +144,11 @@ func StoredOwner(source CurrentOwner, now func() time.Time) OwnerReader {
 		if !ok {
 			return handoff.OwnerView{}, UsageProof{}, pgusage.Coverage{}, fail
 		}
+		ent, ok := quotaGuard(ctx, tx, p, view.Authority.Entitlement)
+		if !ok {
+			return handoff.OwnerView{}, UsageProof{}, pgusage.Coverage{}, fail
+		}
+		view.Authority.Entitlement = ent
 		return view, p, cov, nil
 	}, now)
 }
