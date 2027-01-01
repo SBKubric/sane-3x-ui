@@ -33,7 +33,7 @@ FLEET_TEST_POSTGRES=1 TMPDIR=/abs/private/tmp GOCACHE=/abs/private/gocache \
 No arguments, database names, DSNs or targets are accepted. `TMPDIR` and
 `GOCACHE` must be absolute, existing, caller-owned and closed to group/others.
 A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
-`GOPROXY=off`, `-mod=readonly`, so nothing touches the network.
+`GOPROXY=off`, `-mod=readonly`, so the build does not use external services.
 
 ## What it does
 
@@ -88,7 +88,14 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    before a load, and checks generation ordering and conflicting history.
    Revocation and later generations use fixture SQL. After 17 bytes have been
    spent, replaying creation must not revive the original credential, change
-   its replacement or reset the ledger. No runtime route is registered.
+   its replacement or reset the ledger. No production route is registered.
+   The same test also runs `pgread.NewEndpoint` as the direct handler of
+   temporary HTTPS servers on loopback **inside** this isolated container.
+   The client trusts the test certificate, requires verified TLS, disables
+   proxies and refuses redirects. It checks both exact bodies and the logical
+   header, a new handler and server against the same database, and denial of
+   the original path after revocation. No host listener or public route is
+   involved; this is not service-process or database restart evidence.
    Requires `--- PASS`, rejects any SKIP, and queries all four databases for
    `fleet_core.schema_migrations` in a separate session: exactly
    `{1,2,3,4,5,200,201,202,203,300,301,302}`.
