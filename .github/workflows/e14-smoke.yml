@@ -2,7 +2,8 @@ name: E14 cross-repo smoke
 
 on:
   pull_request:
-    branches: [feat-multiple-routes]
+    branches: [main, feat-multiple-routes, 'stack/issue-*']
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -10,25 +11,63 @@ permissions:
 jobs:
   fleet-module:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Validate PR route
+        id: route
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 -IB .github/ci/route.py
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: fleet/go.mod
           cache: false
+      - name: Test affected Fleet packages on the stack
+        if: steps.route.outputs.mode == 'stack'
+        env:
+          GOWORK: 'off'
+        run: python3 -IB .github/ci/stack_go.py fleet
+      - name: Prepare disposable PostgreSQL for promotion
+        if: steps.route.outputs.mode == 'full'
+        run: |
+          image=postgres@sha256:4d89c904835259bc58876520e56267ca07a4ebd6a027f7814bbbf91b50d685be
+          docker pull "$image"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = sha256:8663c6099632b20b61322e6f9a0a6aa4034ed061bfec05949566f352b92dc5fa
       - name: Test the independent fleet module and migration registrations
+        if: steps.route.outputs.mode == 'full'
         working-directory: fleet
         env:
           GOWORK: 'off'
           GOFLAGS: -mod=readonly
+          FLEET_TEST_POSTGRES: '1'
         run: |
           go test -race -count=1 ./...
           go vet ./...
           go build -trimpath -o "$RUNNER_TEMP/fleet" ./cmd/fleet
           "$RUNNER_TEMP/fleet" check-migrations
+
+      - name: Run tagged handoffs and process tests on promotion
+        if: steps.route.outputs.mode == 'full'
+        env:
+          FLEET_TEST_POSTGRES: '1'
+          GOWORK: 'off'
+        run: |
+          umask 077
+          scratch=$(mktemp -d "$RUNNER_TEMP/combined.XXXXXXXX")
+          export TMPDIR="$scratch/tmp" GOCACHE="$scratch/cache"
+          mkdir -m 700 "$TMPDIR" "$GOCACHE"
+          go mod download github.com/mattn/go-sqlite3
+          go -C fleet mod download
+          sh tests/fleet/neutral_handoff/run.sh
+          go test -mod=readonly -race -count=1 -tags=fleet_neutral_process ./tests/fleet/neutral_process
+          go vet -mod=readonly -tags=fleet_neutral_process ./tests/fleet/neutral_process
+          bash tests/fleet/usage_handoff/cleanup_test.sh
+          bash tests/fleet/usage_handoff/run.sh
+          bash tests/fleet/descriptor_handoff/postgres.sh
 
   fleet-c0:
     runs-on: ubuntu-latest
@@ -49,6 +88,13 @@ jobs:
           python -m pip install --only-binary=:all: -r fleet/contracts/tests/requirements.txt
           python -B -m unittest discover -s fleet/contracts/tests -v
           node --test fleet/contracts/tests/roundtrip.test.mjs
+
+      - name: Offline acceptance and baseline tests
+        if: github.base_ref == 'main'
+        run: |
+          for suite in tests/fleet/{fairshare,w07p,w08a} tools/s00; do
+            python -B -m unittest discover -s "$suite" -v
+          done
 
   contract3:
     runs-on: ubuntu-latest
