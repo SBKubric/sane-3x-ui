@@ -358,3 +358,70 @@ Limits: AEAD proves only that a keyholder sealed this payload for these
 coordinates. It is not fresh authority and not per-entry provenance, and it does
 not protect against an authorized keyholder. Provider pinning: the same ref must
 never be used for different content. Raw bearer values are never stored.
+
+## Independent current owner (`checkpoint_source.go`, migration 0304)
+
+```go
+func CheckpointOwner(now func() time.Time, online func(context.Context) bool) CurrentOwner
+```
+
+A `CurrentOwner` for composition only with `CatalogOwner` (fresh catalog
+rights), `StoredOwner` (ledger, stored pair), `feed.Project` and bearer
+authentication. It is not a shortcut around any of them and grants nothing.
+
+Per call, in the supplied `REPEATABLE READ READ ONLY` transaction only (no pool,
+no commit or rollback): nil dependencies, cancelled context and `validScope`
+are refused before data; `online(ctx)` (live server policy, never offline) is
+required before and again after the read. One `SELECT` on
+`fleet_feed.owner_checkpoint` returns, in order, `sequence_no, withdrawn,
+evidence, prior_withdrawal, directory_current` for the newest sequence of the
+exact four-field scope (`LIMIT 1`, `ORDER BY sequence_no DESC`). The
+`current_setting` isolation and read-only checks are in that statement's
+`WHERE`. Types must be exactly `int64, bool, []byte, bool, bool`, one row, with
+iteration and close checked.
+
+- `prior_withdrawal` is an `EXISTS` over every row of the exact scope. A
+  withdrawal is final for that bearer and representation: a later sequence,
+  however valid, never revives it. Missing, malformed or newest rows are never
+  skipped to reach an older one.
+- `directory_current` requires the exact account, subscription and generation
+  bearer row, not revoked, no higher generation on the subscription (decimal
+  length then `"C"` text, revoked or not) and no inconsistent account or
+  subscription history (as `bearer.Postgres`).
+- Nil or empty evidence is refused unless withdrawn, and withdrawn always
+  denies.
+- `decodeCheckpoint(raw, key, sequence)` checks canonical structure, sequence
+  and scope only. It does NOT check authenticity: there are no signatures or
+  encryption. Trust comes solely from the independent, permissioned writer and
+  the database that holds the row. `now` must lie in `[AsOf, ValidUntil)` of the
+  receipt and in `[VerifiedAt, ValidUntil)` of the coverage. Only then is the
+  caller built (`FEED_BEARER`, current), with IDs and revision from the decoded
+  receipt, which must equal the key. The result sets `Context.Now`,
+  `WriterOnline=true` and `OfflineEntitlementConfirmed=false`.
+- The internal result does contain the runtime digest in the profile ACK and the
+  stored metadata. Only the bearer digest, bearer key, raw path segment and
+  protected client bodies are absent from the evidence and the result.
+- Every error, nil or panic is zero output and exactly
+  `feed.ErrUntrustedSnapshot`. No partial authority.
+
+### Operator obligations (not enforced here)
+
+- Privileged `INSERT` into `owner_checkpoint` is trusted as authority. Use a
+  dedicated authority-table writer role, separated from the publication and
+  service roles; the reader role is unprivileged (`SELECT` only). Test fixtures
+  run as database owner and prove behaviour, not permissions.
+- The external writer provides a fenced, monotone sequence, independent
+  approval, refresh before `ValidUntil`, retirement and no stale revival. The
+  checkpoint must come from independently verified provisioning (full roster
+  with retired streams, fences, accepted ACK/probe, binding, watermark,
+  entitlement, receipt and freshness), never from the published object, tables,
+  ledger, cursors or request. This slice proves no production publisher.
+- Metadata secrecy: the table holds operator-only authority metadata, never raw
+  config, keys, credentials, bearer values, bearer digests, raw path segments or
+  protected client bodies. Runtime digests in the profile ACK and stored
+  metadata are part of the evidence, so restrict read access accordingly.
+- Single authoritative primary. A standby or stale snapshot can only be as
+  current as its transaction. A checkpoint withdrawal affects new transactions
+  only; an in-flight read pinned to an earlier `REPEATABLE READ` snapshot keeps
+  its view until it ends, and a new snapshot refuses. Writer loss is a
+  separate concern and this source refuses without current online policy.
