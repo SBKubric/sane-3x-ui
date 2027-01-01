@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,24 +28,48 @@ func TestPostgres17Bootstrap(t *testing.T) {
 	}
 	plan := registeredBootstrapPlan(t)
 	core := plan[0]
+	wantVersions := []int{1, 2, 3, 4, 200, 201, 202, 203, 300, 301}
+	if len(plan) != len(wantVersions) {
+		t.Fatalf("registered plan has %d migrations; want %d", len(plan), len(wantVersions))
+	}
+	for i, m := range plan {
+		if int(m.Version) != wantVersions[i] {
+			t.Fatalf("registered plan[%d] is %d; want %d", i, m.Version, wantVersions[i])
+		}
+	}
+	// Historical nine-entry plan (no 0004) built in a fresh slice; plan is never mutated.
+	oldPlan := make([]Migration, 0, len(plan)-1)
+	for _, m := range plan {
+		if m.Version != 4 {
+			oldPlan = append(oldPlan, m)
+		}
+	}
+	if len(oldPlan) != 9 {
+		t.Fatal("historical plan must omit exactly 0004")
+	}
+	oldScript := fixtureScript(t, oldPlan...)
 
 	t.Run("reconcile_upgrade_rollback_and_retry", func(t *testing.T) {
 		// Historical 0202 -> 0203 upgrade: exact seven-version prefix, not the full plan.
-		if len(plan) != 9 || plan[6].Version != 203 {
+		if len(oldPlan) != 9 || oldPlan[6].Version != 203 {
 			t.Fatal("missing registered 0203 prefix")
 		}
-		checkReconcileUpgrade(t, pg, plan[:7], fixtureScript(t, plan[:7]...))
+		checkReconcileUpgrade(t, pg, oldPlan[:7], fixtureScript(t, oldPlan[:7]...))
 	})
 
 	t.Run("publication_upgrade_rollback_and_retry", func(t *testing.T) {
-		if len(plan) != 9 || plan[7].Version != 300 || plan[8].Version != 301 {
+		if len(oldPlan) != 9 || oldPlan[7].Version != 300 || oldPlan[8].Version != 301 {
 			t.Fatal("missing registered E08 0300")
 		}
-		checkPublicationUpgrade(t, pg, plan[:8], fixtureScript(t, plan[:8]...))
+		checkPublicationUpgrade(t, pg, oldPlan[:8], fixtureScript(t, oldPlan[:8]...))
 	})
 
 	t.Run("published_usage_upgrade_rollback_and_retry", func(t *testing.T) {
-		checkUsageUpgrade(t, pg, plan, script)
+		checkUsageUpgrade(t, pg, oldPlan, oldScript)
+	})
+
+	t.Run("catalog_upgrade_rollback_and_retry", func(t *testing.T) {
+		checkCatalogUpgrade(t, pg, plan, script)
 	})
 
 	t.Run("first_run_repeat_and_drift", func(t *testing.T) {
@@ -53,10 +78,13 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		const state = `SELECT version, encode(sha256, 'hex'), xmin, ctid, applied_at FROM fleet_core.schema_migrations ORDER BY version;`
 		before := pg.must(t, db, state)
 		rows := strings.Split(before, "\n")
-		if len(rows) != 9 || len(plan) != 9 || plan[1].Version != 2 || plan[2].Version != 3 || plan[3].Version != 200 || plan[4].Version != 201 || plan[5].Version != 202 || plan[6].Version != 203 || plan[7].Version != 300 || plan[8].Version != 301 {
-			t.Fatalf("expected ledger rows 1,2,3,200,201,202,203,300,301; got %q", before)
+		if len(rows) != 10 || len(plan) != 10 {
+			t.Fatalf("expected ledger rows 1,2,3,4,200,201,202,203,300,301; got %q", before)
 		}
-		for i, m := range plan {
+		// Ledger rows are ordered by version; plan order is asserted above.
+		byVersion := append([]Migration(nil), plan...)
+		sort.Slice(byVersion, func(i, j int) bool { return byVersion[i].Version < byVersion[j].Version })
+		for i, m := range byVersion {
 			if !strings.HasPrefix(rows[i], fmt.Sprintf("%d|%x|", m.Version, sha256.Sum256([]byte(m.SQL)))) {
 				t.Fatalf("unexpected checksum for migration %04d: %q", m.Version, rows[i])
 			}
@@ -88,28 +116,28 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		if after := pg.must(t, db, first); before == "" || after != before {
 			t.Fatalf("upgrade changed the 0001 record: %q -> %q", before, after)
 		}
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,200,201,202,203,300,301}" {
-			t.Fatalf("upgrade ledger has %q; want {1,2,3,200,201,202,203,300,301}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,4,200,201,202,203,300,301}" {
+			t.Fatalf("upgrade ledger has %q; want {1,2,3,4,200,201,202,203,300,301}", got)
 		}
 	})
 
 	t.Run("upgrade_from_0001_0002_0200", func(t *testing.T) {
-		if len(plan) != 9 {
+		if len(plan) != 10 || plan[4].Version != 200 || plan[5].Version != 201 {
 			t.Fatal("missing enrollment or usage registration")
 		}
 		db := pg.createDB(t, "fleet_upgrade_usage")
-		previous := fixtureScript(t, plan[0], plan[1], plan[3])
+		previous := fixtureScript(t, plan[0], plan[1], plan[4])
 		pg.must(t, db, previous)
 		const history = `SELECT version,sha256,xmin,ctid,applied_at FROM fleet_core.schema_migrations WHERE version IN (1,2,200) ORDER BY version;`
 		before := pg.must(t, db, history)
 		bad := append([]Migration(nil), plan...)
-		bad[4].SQL += "\nSELECT 1 / 0;"
+		bad[5].SQL += "\nSELECT 1 / 0;"
 		pg.wantError(t, db, fixtureScript(t, bad...), "division by zero")
 		if got := pg.must(t, db, `SELECT to_regclass('fleet_core.node') IS NULL AND to_regclass('fleet_core.agent') IS NULL AND to_regclass('fleet_accounting.usage_cursor') IS NULL AND to_regclass('fleet_accounting.usage_event') IS NULL, array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "t|{1,2,200}" {
 			t.Fatalf("failed 0201 did not roll back both owners: %s", got)
 		}
 		pg.must(t, db, script)
-		if got := pg.must(t, db, `SELECT to_regclass('fleet_core.node') IS NOT NULL AND to_regclass('fleet_core.agent') IS NOT NULL AND to_regclass('fleet_accounting.usage_cursor') IS NOT NULL AND to_regclass('fleet_accounting.usage_event') IS NOT NULL, array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "t|{1,2,3,200,201,202,203,300,301}" {
+		if got := pg.must(t, db, `SELECT to_regclass('fleet_core.node') IS NOT NULL AND to_regclass('fleet_core.agent') IS NOT NULL AND to_regclass('fleet_accounting.usage_cursor') IS NOT NULL AND to_regclass('fleet_accounting.usage_event') IS NOT NULL, array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "t|{1,2,3,4,200,201,202,203,300,301}" {
 			t.Fatalf("missing upgraded state: %s", got)
 		}
 		pg.wantError(t, db, previous, "unknown applied fleet_core migration 3")
@@ -120,14 +148,14 @@ func TestPostgres17Bootstrap(t *testing.T) {
 	})
 
 	t.Run("unlimited_upgrade_rollback_and_retry", func(t *testing.T) {
-		if len(plan) != 9 || plan[5].Version != 202 || plan[6].Version != 203 {
+		if len(oldPlan) != 9 || oldPlan[5].Version != 202 || oldPlan[6].Version != 203 {
 			t.Fatal("missing registered 0202 or 0203")
 		}
 		// Exercise the exact historical 0201 -> 0202 upgrade, without 0203.
-		through202 := plan[:6]
+		through202 := oldPlan[:6]
 		script202 := fixtureScript(t, through202...)
 		db := pg.createDB(t, "fleet_upgrade_unlimited")
-		previous := fixtureScript(t, plan[:5]...)
+		previous := fixtureScript(t, oldPlan[:5]...)
 		pg.must(t, db, previous)
 		const history = `SELECT version, encode(sha256, 'hex'), xmin, ctid, applied_at FROM fleet_core.schema_migrations ORDER BY version;`
 		const schema = `SELECT
@@ -163,7 +191,7 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		}
 		after := pg.must(t, db, history)
 		added, ok := strings.CutPrefix(after, before+"\n")
-		if !ok || strings.Contains(added, "\n") || !strings.HasPrefix(added, fmt.Sprintf("202|%x|", sha256.Sum256([]byte(plan[5].SQL)))) {
+		if !ok || strings.Contains(added, "\n") || !strings.HasPrefix(added, fmt.Sprintf("202|%x|", sha256.Sum256([]byte(oldPlan[5].SQL)))) {
 			t.Fatalf("upgrade did not append exactly the 0202 checksum record: %q", after)
 		}
 		afterRoutines := pg.must(t, db, routines)
@@ -178,14 +206,14 @@ func TestPostgres17Bootstrap(t *testing.T) {
 	})
 
 	t.Run("accounting_upgrade_rollback_and_retry", func(t *testing.T) {
-		if len(plan) != 9 || plan[3].Version != 200 {
+		if len(plan) != 10 || plan[4].Version != 200 {
 			t.Fatal("missing accounting migration in registered plan")
 		}
 		db := pg.createDB(t, "fleet_upgrade_accounting")
 		pg.must(t, db, fixtureScript(t, plan[:2]...))
 		const earlier = `SELECT version, sha256, xmin, ctid, applied_at FROM fleet_core.schema_migrations WHERE version IN (1,2) ORDER BY version;`
 		before := pg.must(t, db, earlier)
-		broken := plan[3]
+		broken := plan[4]
 		broken.SQL += "\nSELECT 1 / 0;"
 		pg.wantError(t, db, fixtureScript(t, core, plan[1], broken), "division by zero")
 		if got := pg.must(t, db, `SELECT to_regnamespace('fleet_accounting') IS NULL, array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "t|{1,2}" {
@@ -249,8 +277,8 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		if t.Failed() {
 			return
 		}
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,200,201,202,203,300,301}" {
-			t.Fatalf("parallel bootstrap recorded %q; want {1,2,3,200,201,202,203,300,301}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,4,200,201,202,203,300,301}" {
+			t.Fatalf("parallel bootstrap recorded %q; want {1,2,3,4,200,201,202,203,300,301}", got)
 		}
 	})
 
@@ -263,8 +291,8 @@ func TestPostgres17Bootstrap(t *testing.T) {
 		}
 		release()
 		pg.must(t, db, script)
-		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,200,201,202,203,300,301}" {
-			t.Fatalf("retry after lock timeout recorded %q; want {1,2,3,200,201,202,203,300,301}", got)
+		if got := pg.must(t, db, `SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;`); got != "{1,2,3,4,200,201,202,203,300,301}" {
+			t.Fatalf("retry after lock timeout recorded %q; want {1,2,3,4,200,201,202,203,300,301}", got)
 		}
 	})
 
