@@ -165,6 +165,6 @@ grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage/reporter_coverage " 
 run_case TestStoredFeedReopen
 run createdb fleet_finite_test
 run_case TestFiniteFeedDebit
-test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300,301}'
-test "$(run psql -X -w -At -d fleet_finite_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300,301}'
-printf 'Nine migration entries verified in separate session\n'
+test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,200,201,202,203,300,301}'
+test "$(run psql -X -w -At -d fleet_finite_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,4,200,201,202,203,300,301}'
+printf 'Ten migration entries verified in separate session\n'

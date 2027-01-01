@@ -15,6 +15,7 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		{1, "e02/0001_create_fleet_core.sql"},
 		{2, "e02/0002_create_operation_log.sql"},
 		{3, "e02/0003_neutral_enrollment.sql"},
+		{4, "e02/0004_subscription_catalog.sql"},
 		{200, "e07/0200_create_accounting.sql"},
 		{201, "e07/0201_usage.sql"},
 		{202, "e07/0202_unlimited_usage.sql"},
@@ -23,7 +24,10 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		{301, "e08/0301_published_usage.sql"},
 	}
 	if len(plan) != len(want) {
-		t.Fatalf("got %d registrations; want %d including E08 0300 and 0301", len(plan), len(want))
+		t.Fatalf("got %d registrations; want %d including E02 0004 and E08 0300 and 0301", len(plan), len(want))
+	}
+	if len(want) != 10 {
+		t.Fatalf("expected exactly ten registrations, have %d expectations", len(want))
 	}
 	for i, entry := range want {
 		data, err := os.ReadFile(entry.path)
@@ -42,7 +46,7 @@ func TestRegisteredBootstrapSQL(t *testing.T) {
 		}
 	}
 	candidate, err := os.ReadFile("../internal/accounting/pgstore/testdata/0202_unlimited_usage.candidate.sql")
-	if err != nil || plan[5].SQL != string(candidate) {
+	if err != nil || plan[6].SQL != string(candidate) {
 		t.Fatalf("registered 0202 must match the E07 candidate byte for byte: %v", err)
 	}
 	sql, err := RegisteredBootstrapSQL()

@@ -13,20 +13,20 @@ func TestServiceLoadsCoreBootstrapAndOperationLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := svc.MigrationPlan()
-	if len(plan) != 9 {
-		t.Fatalf("got %d registrations; want core, operations, enrollment, accounting, usage, unlimited usage, reconciliation, publication and published usage", len(plan))
+	if len(plan) != 10 {
+		t.Fatalf("got %d registrations; want core, operations, enrollment, subscription catalog, accounting, usage, unlimited usage, reconciliation, publication and published usage", len(plan))
 	}
 	for i, version := range []int{300, 301} {
-		if m := plan[7+i]; m.Version != version || m.Owner != "E08" || m.Package != "fleet/internal/feed" || m.Schema != "fleet_feed" {
-			t.Fatalf("unexpected E08 registration at offset %d", 7+i)
+		if m := plan[8+i]; m.Version != version || m.Owner != "E08" || m.Package != "fleet/internal/feed" || m.Schema != "fleet_feed" {
+			t.Fatalf("unexpected E08 registration at offset %d", 8+i)
 		}
 	}
-	for i, m := range plan[3:7] {
+	for i, m := range plan[4:8] {
 		if m.Version != 200+i || m.Owner != "E07" || m.Package != "fleet/internal/accounting" || m.Schema != "fleet_accounting" {
 			t.Fatalf("unexpected accounting registration at offset %d", i)
 		}
 	}
-	for i, m := range plan[:3] {
+	for i, m := range plan[:4] {
 		if m.Version != i+1 || m.Owner != "E02" || m.Package != "fleet/internal/control" || m.Schema != "fleet_core" {
 			t.Fatalf("unexpected registration at position %d: %d %s %s %s", i, m.Version, m.Owner, m.Package, m.Schema)
 		}
@@ -43,7 +43,7 @@ func TestServiceLoadsCoreBootstrapAndOperationLog(t *testing.T) {
 		plan[i].Version = 0
 	}
 	actual := svc.MigrationPlan()
-	for i, want := range []int{1, 2, 3, 200, 201, 202, 203, 300, 301} {
+	for i, want := range []int{1, 2, 3, 4, 200, 201, 202, 203, 300, 301} {
 		if actual[i].Version != want {
 			t.Fatalf("caller changed the service migration plan at %d", i)
 		}

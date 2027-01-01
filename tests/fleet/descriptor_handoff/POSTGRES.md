@@ -60,7 +60,7 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    for `TestFiniteFeedDebit`, also under `env -i` and the same deadlines.
    Requires `--- PASS`, rejects any SKIP, and queries both databases for
    `fleet_core.schema_migrations` in a separate session: exactly
-   `{1,2,3,200,201,202,203,300,301}`.
+   `{1,2,3,4,200,201,202,203,300,301}`.
 8. On every exit removes only the container whose id matches the saved cidfile
    and label, verifies none remain, and prints `PG teardown confirmed`
    (or fails with `unconfirmed`).
