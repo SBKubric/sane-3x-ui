@@ -20,8 +20,8 @@ modcache=${GOMODCACHE:-$(go env GOMODCACHE)}
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../../.." && pwd -P)
-for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
-  fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go \
+for src in fleet/go.mod fleet/go.sum fleet/internal/feed/pgread/reader.go fleet/internal/feed/pgread/usage.go fleet/internal/feed/pgread/store.go fleet/internal/feed/pgpublish/record.go fleet/internal/feed/pgusage/read.go fleet/internal/feed/pgusage/coverage.go fleet/migrations/registered.go \
+  fleet/migrations/e08/0300_published_projection.sql fleet/migrations/e08/0301_published_usage.sql tests/fleet/descriptor_handoff/testdata/publication_test.go tests/fleet/descriptor_handoff/testdata/usage_test.go tests/fleet/descriptor_handoff/testdata/reopen_test.go \
   fleet/contracts/v1/ct/fixtures/negotiation.json fleet/contracts/v1/cf/scenarios.golden.json \
   fleet/contracts/v1/cf/wire.golden.json fleet/contracts/v1/ce/entitlement.golden.json; do
   test -s "$root/$src" || { printf 'Missing input: %s\n' "$src" >&2; exit 2; }
@@ -56,10 +56,10 @@ for dir in e02 e07 e08; do
   mkdir "$module/migrations/$dir"
   cp "$root/fleet/migrations/$dir"/*.sql "$module/migrations/$dir/"
 done
-# Exactly the six existing tests plus the new journey, all in package descriptorhandoff_test.
+# Six base test files plus the PostgreSQL journey, accounting and reopen cases, all in package descriptorhandoff_test.
 tests=("$here"/*_test.go)
 [[ ${#tests[@]} == 6 ]] || { printf '%s\n' 'Expected exactly six existing descriptor_handoff tests' >&2; exit 2; }
-cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$module/internal/descriptorhandoff/"
+cp "${tests[@]}" "$here/testdata/publication_test.go" "$here/testdata/usage_test.go" "$here/testdata/reopen_test.go" "$module/internal/descriptorhandoff/"
 
 cd "$module"
 go list -mod=readonly -m github.com/lib/pq >/dev/null
@@ -144,17 +144,24 @@ for f in "${files[@]}"; do run test -r "$croot/$f"; done
 test "$(run find "$croot" -type f | wc -l)" = 4
 printf 'Fixtures readable by the test user\n'
 
+run_case() {
+  local named=$1
+  timeout 180 docker --host=unix:///var/run/docker.sock exec --user postgres "$id" \
+    env -i FLEET_PUBLICATION_TEST_PG=yes HANDOFF_CONTRACTS_V1="$croot" \
+    /tmp/publication-parent.test -test.v -test.timeout=120s -test.run="^${named}\$" | tee "$scratch/${named}.log"
+  grep -q "^--- PASS: ${named} " "$scratch/${named}.log"
+  if grep -Eq '^\s*--- SKIP|^SKIP|\[no tests to run\]' "$scratch/${named}.log"; then
+    printf '%s\n' 'Journey was skipped' >&2
+    exit 1
+  fi
+}
 named=TestPublicationPostgresJourney
-timeout 180 docker --host=unix:///var/run/docker.sock exec --user postgres "$id" \
-  env -i FLEET_PUBLICATION_TEST_PG=yes HANDOFF_CONTRACTS_V1="$croot" \
-  /tmp/publication-parent.test -test.v -test.timeout=120s -test.run="^${named}\$" | tee "$scratch/${named}.log"
-grep -q "^--- PASS: ${named} " "$scratch/${named}.log"
+run_case "$named"
 grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage " "$scratch/${named}.log"
 grep -Eq "^[[:space:]]+--- PASS: ${named}/covered_feed " "$scratch/${named}.log"
+grep -Eq "^[[:space:]]+--- PASS: ${named}/covered_feed/stored_feed " "$scratch/${named}.log"
 grep -Eq "^[[:space:]]+--- PASS: ${named}/directional_usage/reporter_coverage " "$scratch/${named}.log"
-if grep -Eq '^\s*--- SKIP|^SKIP|\[no tests to run\]' "$scratch/${named}.log"; then
-  printf '%s\n' 'Journey was skipped' >&2
-  exit 1
-fi
+# The first process has exited. No Go values or connections survive.
+run_case TestStoredFeedReopen
 test "$(run psql -X -w -At -d fleet_publication_test -c 'SELECT array_agg(version ORDER BY version) FROM fleet_core.schema_migrations;')" = '{1,2,3,200,201,202,203,300,301}'
 printf 'Nine migration entries verified in separate session\n'
