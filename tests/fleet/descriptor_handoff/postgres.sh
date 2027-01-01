@@ -41,7 +41,7 @@ mkdir -p "$module/internal/descriptorhandoff"
 # Original module files, untouched: lib/pq and the module path come from the real go.mod/go.sum.
 cp "$root/fleet/go.mod" "$root/fleet/go.sum" "$module/"
 # Non-test production sources only (same set as run.sh, plus pgpublish, pgread, pgusage, pgstore and migrations).
-for pkg in fleet/internal/accounting fleet/internal/accounting/pgstore fleet/internal/feed/pgusage fleet/internal/feed fleet/internal/feed/delivery fleet/internal/feed/delivery/vlesslist \
+for pkg in fleet/internal/accounting fleet/internal/accounting/pgstore fleet/internal/feed/pgusage fleet/internal/feed fleet/internal/feed/bearer fleet/internal/feed/delivery fleet/internal/feed/delivery/vlesslist \
   fleet/internal/feed/handoff fleet/internal/feed/pgread fleet/internal/feed/pgpublish fleet/internal/control/profileack fleet/internal/control/catalog fleet/internal/control/operations managed/profile fleet/migrations; do
   dest=$scratch/${pkg}
   [[ $pkg == fleet/* ]] && dest=$module/${pkg#fleet/}
