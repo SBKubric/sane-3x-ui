@@ -63,6 +63,16 @@ func SetProfileAvailability(ctx context.Context, db *sql.DB, list, config handof
 	if err != nil {
 		return fail
 	}
+	return applyCheckpointRows(ctx, db, expected, rows, nil)
+}
+
+// applyCheckpointRows is the shared serializable transaction moving both
+// scopes from (expected, before) to (expected+1, after), or accepting an exact
+// replay. Every failure is fail. A non-nil guard must be fast, non-blocking and
+// must not touch a database; it is called just before the inserts (also on an
+// exact replay) and again immediately before commit, never after commit. A
+// false result rolls back. A nil guard (availability path) is never called.
+func applyCheckpointRows(ctx context.Context, db *sql.DB, expected int64, rows [2]availabilityRow, guard func() bool) error {
 	for i := range rows {
 		if !validScope(rows[i].key) || len(rows[i].before) == 0 || len(rows[i].after) == 0 {
 			return fail
@@ -98,6 +108,9 @@ func SetProfileAvailability(ctx context.Context, db *sql.DB, list, config handof
 			return fail
 		}
 	}
+	if guard != nil && (!guard() || ctx.Err() != nil) {
+		return fail
+	}
 	if latest[0] == expected {
 		for i := range rows {
 			k := rows[i].key
@@ -113,6 +126,9 @@ func SetProfileAvailability(ctx context.Context, db *sql.DB, list, config handof
 				return fail
 			}
 		}
+	}
+	if guard != nil && (!guard() || ctx.Err() != nil) {
+		return fail
 	}
 	if ctx.Err() != nil || tx.Commit() != nil || ctx.Err() != nil {
 		return fail
