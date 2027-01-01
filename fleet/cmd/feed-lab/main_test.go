@@ -9,6 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -286,6 +289,185 @@ func TestFeedLabReadInputLeavesFollowingBytes(t *testing.T) {
 	rest, err := io.ReadAll(r)
 	if err != nil || string(rest) != second {
 		t.Fatal("following line was consumed or altered")
+	}
+}
+
+// labRouteProbe is a synthetic handler that counts dispatches and records the
+// exact request pointer and a snapshot of what it saw.
+type labRouteProbe struct {
+	status int
+	body   string
+	calls  int
+	seen   *http.Request
+	path   string
+	raw    string
+	method string
+	uri    string
+}
+
+func (p *labRouteProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p.calls++
+	p.seen = r
+	p.path, p.raw, p.method, p.uri = r.URL.Path, r.URL.RawQuery, r.Method, r.RequestURI
+	w.WriteHeader(p.status)
+	_, _ = io.WriteString(w, p.body)
+}
+
+func labRouteRequest(method, path, rawQuery string) *http.Request {
+	return &http.Request{
+		Method:     method,
+		URL:        &url.URL{Path: path, RawQuery: rawQuery},
+		RequestURI: path + map[bool]string{true: "?" + rawQuery, false: ""}[rawQuery != ""],
+		Proto:      "HTTP/1.1",
+		ProtoMajor: 1,
+		ProtoMinor: 1,
+		Header:     http.Header{},
+		Host:       "synthetic.invalid",
+	}
+}
+
+func TestFeedLabRoutesStrictDispatch(t *testing.T) {
+	const (
+		listBody = "synthetic-list-body"
+		confBody = "synthetic-config-body"
+	)
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		query  string
+		want   string // "list", "config" or "" for fixed 404
+	}{
+		{"list segment", "GET", "/sub/seg", "", "list"},
+		{"config segment", "GET", "/json/seg", "", "config"},
+		{"list bare prefix", "GET", "/sub/", "", "list"},
+		{"config bare prefix", "GET", "/json/", "", "config"},
+		{"list nested", "GET", "/sub/a/b", "", "list"},
+		{"config nested", "GET", "/json/a/b", "", "config"},
+		{"list dotdot not cleaned", "GET", "/sub/../json/seg", "", "list"},
+		{"config dotdot not cleaned", "GET", "/json/../sub/seg", "", "config"},
+		{"list head", "HEAD", "/sub/seg", "", "list"},
+		{"config post", "POST", "/json/seg", "", "config"},
+		{"list query names json", "GET", "/sub/seg", "/json/seg", "list"},
+		{"list query format", "GET", "/sub/seg", "format=json", "list"},
+		{"config query names sub", "GET", "/json/seg", "/sub/seg", "config"},
+		{"config query format", "GET", "/json/seg", "format=sub", "config"},
+		{"query cannot create route", "GET", "/other", "/sub/seg", ""},
+		{"query cannot create json route", "GET", "/", "/json/seg", ""},
+		{"root", "GET", "/", "", ""},
+		{"empty path", "GET", "", "", ""},
+		{"sub without slash", "GET", "/sub", "", ""},
+		{"json without slash", "GET", "/json", "", ""},
+		{"sub longer name", "GET", "/subx/seg", "", ""},
+		{"json longer name", "GET", "/jsonx/seg", "", ""},
+		{"sub suffix dot", "GET", "/sub./seg", "", ""},
+		{"upper sub", "GET", "/SUB/seg", "", ""},
+		{"upper json", "GET", "/JSON/seg", "", ""},
+		{"mixed json", "GET", "/Json/seg", "", ""},
+		{"double slash sub", "GET", "//sub/seg", "", ""},
+		{"double slash json", "GET", "//json/seg", "", ""},
+		{"sub double slash inside", "GET", "/sub//seg", "", "list"},
+		{"prefixed sub", "GET", "/x/sub/seg", "", ""},
+		{"prefixed json", "GET", "/x/json/seg", "", ""},
+		{"leading space", "GET", " /sub/seg", "", ""},
+		{"escaped slash prefix", "GET", "/sub%2Fseg", "", ""},
+		{"json dot segment", "GET", "/./json/seg", "", ""},
+		{"other path", "GET", "/healthz", "", ""},
+		{"other head", "HEAD", "/other", "", ""},
+		{"other post", "POST", "/other", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			list := &labRouteProbe{status: http.StatusOK, body: listBody}
+			conf := &labRouteProbe{status: http.StatusOK, body: confBody}
+			h := labRoutes(list, conf)
+			req := labRouteRequest(tc.method, tc.path, tc.query)
+			wantURL, wantURI, wantHost := *req.URL, req.RequestURI, req.Host
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			wantList, wantConf := 0, 0
+			wantBody := ""
+			switch tc.want {
+			case "list":
+				wantList, wantBody = 1, listBody
+			case "config":
+				wantConf, wantBody = 1, confBody
+			}
+			if list.calls != wantList || conf.calls != wantConf {
+				t.Fatalf("dispatch counts list=%d config=%d", list.calls, conf.calls)
+			}
+			if h := rec.Header(); h.Get("Location") != "" {
+				t.Fatal("Location header set")
+			}
+			if rec.Code >= 300 && rec.Code < 400 {
+				t.Fatal("redirect status")
+			}
+			if tc.want == "" {
+				cc := rec.Header().Get("Cache-Control")
+				if rec.Code != http.StatusNotFound || !strings.Contains(cc, "no-store") || !strings.Contains(cc, "private") {
+					t.Fatal("fixed 404 not no-store private")
+				}
+				if rec.Body.Len() != 0 {
+					t.Fatal("404 has a body")
+				}
+				return
+			}
+			if rec.Code != http.StatusOK || rec.Body.String() != wantBody {
+				t.Fatal("wrong handler response")
+			}
+			p := list
+			if tc.want == "config" {
+				p = conf
+			}
+			if p.seen != req {
+				t.Fatal("request replaced or cloned")
+			}
+			if *req.URL != wantURL || req.RequestURI != wantURI || req.Host != wantHost ||
+				p.path != tc.path || p.raw != tc.query || p.method != tc.method || p.uri != wantURI {
+				t.Fatal("request altered")
+			}
+		})
+	}
+}
+
+func TestFeedLabRoutesNoCrossFallback(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusServiceUnavailable, http.StatusNotFound, http.StatusInternalServerError} {
+		for _, target := range []string{"list", "config"} {
+			t.Run(fmt.Sprintf("%s %d", target, status), func(t *testing.T) {
+				list := &labRouteProbe{status: http.StatusOK, body: "synthetic-list"}
+				conf := &labRouteProbe{status: http.StatusOK, body: "synthetic-config"}
+				path, failing, other := "/sub/seg", list, conf
+				if target == "config" {
+					path, failing, other = "/json/seg", conf, list
+				}
+				failing.status, failing.body = status, "synthetic-failure"
+				req := labRouteRequest("GET", path, "")
+				rec := httptest.NewRecorder()
+				labRoutes(list, conf).ServeHTTP(rec, req)
+				if failing.calls != 1 || other.calls != 0 {
+					t.Fatal("failure triggered fallback or repeat dispatch")
+				}
+				if rec.Code != status || rec.Body.String() != "synthetic-failure" {
+					t.Fatal("handler failure not returned verbatim")
+				}
+				if rec.Header().Get("Location") != "" {
+					t.Fatal("Location header set")
+				}
+			})
+		}
+	}
+}
+
+func TestFeedLabRoutesRepeatedRequests(t *testing.T) {
+	list := &labRouteProbe{status: http.StatusOK, body: "l"}
+	conf := &labRouteProbe{status: http.StatusOK, body: "c"}
+	h := labRoutes(list, conf)
+	for _, p := range []string{"/sub/a", "/json/a", "/other", "/sub/b", "/json/b", "/json/c"} {
+		h.ServeHTTP(httptest.NewRecorder(), labRouteRequest("GET", p, ""))
+	}
+	if list.calls != 2 || conf.calls != 3 {
+		t.Fatal("dispatch counts drifted across requests")
 	}
 }
 

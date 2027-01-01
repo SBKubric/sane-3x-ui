@@ -43,6 +43,23 @@ func (EndpointConfig) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("[REDA
 // suppression, TLS, primary-DB choice, catalog scope and the authoritative
 // source and object retrieval remain integration obligations.
 func NewEndpoint(c EndpointConfig) (http.Handler, error) {
+	if c.Representation == handoff.JSONRepresentation {
+		return nil, feed.ErrUntrustedSnapshot
+	}
+	return newEndpoint(c, "/sub/", handoff.NewManaged)
+}
+
+// NewJSONEndpoint builds an unmounted, opt-in handler for exactly
+// /json/<segment>. It requires the reserved JSON representation and no base64
+// encoding; otherwise it returns nil and feed.ErrUntrustedSnapshot.
+func NewJSONEndpoint(c EndpointConfig) (http.Handler, error) {
+	if c.Representation != handoff.JSONRepresentation || c.EncodeBase64 {
+		return nil, feed.ErrUntrustedSnapshot
+	}
+	return newEndpoint(c, "/json/", handoff.NewManagedJSON)
+}
+
+func newEndpoint(c EndpointConfig, prefix string, build func(handoff.ManagedConfig) http.Handler) (http.Handler, error) {
 	if c.DB == nil || c.Authorize == nil || c.Source == nil || c.Object == nil || c.Now == nil ||
 		!validText(c.Representation) {
 		return nil, feed.ErrUntrustedSnapshot
@@ -53,8 +70,8 @@ func NewEndpoint(c EndpointConfig) (http.Handler, error) {
 	}
 	store := catalog.New(c.DB, c.Authorize)
 	load := New(c.DB, CatalogOwner(c.Source, store, c.Now), c.Object)
-	managed := handoff.NewManaged(handoff.ManagedConfig{
-		Authenticator: pathAuthenticator{inner: auth},
+	managed := build(handoff.ManagedConfig{
+		Authenticator: pathAuthenticator{inner: auth, prefix: prefix},
 		Load:          load,
 		Query:         feed.Query{Representation: c.Representation, Protocols: []string{"VLESS"}},
 		Now:           c.Now,
@@ -80,7 +97,10 @@ func (h budgetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // pathAuthenticator derives the segment from the exact decoded path. It is
 // called only after the managed path was validated.
-type pathAuthenticator struct{ inner *bearer.Authenticator }
+type pathAuthenticator struct {
+	inner  *bearer.Authenticator
+	prefix string
+}
 
 var _ delivery.Authenticator = pathAuthenticator{}
 
@@ -88,7 +108,10 @@ func (p pathAuthenticator) Authenticate(r *http.Request) (feed.Caller, error) {
 	if r == nil || r.URL == nil {
 		return feed.Caller{}, feed.ErrUnauthenticated
 	}
-	seg, ok := strings.CutPrefix(r.URL.Path, "/sub/")
+	if p.prefix != "/sub/" && p.prefix != "/json/" {
+		return feed.Caller{}, feed.ErrUnauthenticated
+	}
+	seg, ok := strings.CutPrefix(r.URL.Path, p.prefix)
 	if !ok {
 		return feed.Caller{}, feed.ErrUnauthenticated
 	}

@@ -29,33 +29,51 @@ type ManagedConfig struct {
 // It keeps no state between requests and never redirects or echoes the path.
 func NewManaged(c ManagedConfig) http.Handler {
 	c.Query.Protocols = slices.Clone(c.Query.Protocols)
+	if c.Query.Representation == JSONRepresentation {
+		return http.HandlerFunc(refuseNotFound)
+	}
+	return managedHandler(c, "/sub/", New)
+}
+
+// NewManagedJSON makes an unmounted standalone handler for exactly
+// /json/<one segment>. The representation, protocol and framing are fixed by
+// server configuration; nothing in the request selects them.
+func NewManagedJSON(c ManagedConfig) http.Handler {
+	c.Query.Protocols = slices.Clone(c.Query.Protocols)
+	if c.Query.Representation != JSONRepresentation || len(c.Query.Protocols) != 1 ||
+		c.Query.Protocols[0] != "VLESS" || c.EncodeBase64 {
+		return http.HandlerFunc(refuseNotFound)
+	}
+	return managedHandler(c, "/json/", newJSON)
+}
+
+func managedHandler(c ManagedConfig, prefix string, build func(Config) http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !managedPath(r) {
-			w.Header().Set("Cache-Control", "no-store, private")
-			w.WriteHeader(http.StatusNotFound)
+		if !managedPathPrefix(r, prefix) {
+			refuseNotFound(w, r)
 			return
 		}
 		read := &managedRead{load: c.Load}
-		New(Config{
+		build(Config{
 			Authenticator: c.Authenticator, Owner: read, Publication: read, Fragments: read,
 			Query: c.Query, Now: c.Now, EncodeBase64: c.EncodeBase64,
 		}).ServeHTTP(w, r)
 	})
 }
 
-// managedPath accepts exactly /sub/<nonempty segment>. Both the decoded and
-// the raw forms are checked; the request is never modified.
-func managedPath(r *http.Request) bool {
+// managedPathPrefix accepts exactly prefix+<nonempty segment>. Both the decoded
+// and the raw forms are checked; the request is never modified.
+func managedPathPrefix(r *http.Request, prefix string) bool {
 	u := r.URL
 	if u == nil {
 		return false
 	}
-	seg, ok := strings.CutPrefix(u.Path, "/sub/")
+	seg, ok := strings.CutPrefix(u.Path, prefix)
 	if !ok || !safeSegment(seg) {
 		return false
 	}
 	raw := u.EscapedPath()
-	rawSeg, ok := strings.CutPrefix(raw, "/sub/")
+	rawSeg, ok := strings.CutPrefix(raw, prefix)
 	if !ok || rawSeg == "" || strings.Contains(rawSeg, "/") {
 		return false
 	}
@@ -66,8 +84,8 @@ func managedPath(r *http.Request) bool {
 	}
 	if r.RequestURI != "" {
 		target, _, _ := strings.Cut(r.RequestURI, "?")
-		if strings.HasPrefix(target, "/") && (!strings.HasPrefix(target, "/sub/") ||
-			strings.Contains(target[len("/sub/"):], "/")) {
+		if strings.HasPrefix(target, "/") && (!strings.HasPrefix(target, prefix) ||
+			strings.Contains(target[len(prefix):], "/")) {
 			return false
 		}
 	}

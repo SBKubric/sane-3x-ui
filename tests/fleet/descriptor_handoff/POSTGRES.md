@@ -129,13 +129,29 @@ A prewarmed `GOMODCACHE` (the ambient one, or `go env GOMODCACHE`) is used;
    loopback TLS 1.3. It checks both encodings and restarts the plain reader
    with the same database. That process must switch from 200 to 503 for
    conflicting usage, malformed evidence and withdrawal without restarting.
-   New processes for both formats must return 401 after bearer revocation.
+   The same child also serves `/json/` for the same credential. There is no
+   fallback to the list: the client sees 503 before JSON publication and
+   again before JSON approval. After approval, both a plain and a Base64
+   list reader must also serve the same exact, non-Base64 JSON array with
+   the same single usage header. Withdrawing list authority makes only the
+   list unavailable; JSON stays at 200. New processes must refuse both
+   routes with 401 after bearer revocation. The two example objects test
+   framing and profile order, not whether a client can import a config.
    The parent closes stdin and requires clean exit without extra output.
 
    The database owner sets up three fresh roles. Only the authority role
-   inserts checkpoint records in this test. The child reads through the
-   separate read-only role. The publisher role's grants and session are
-   checked, but the original fixture owner still publishes the sealed object.
+   inserts checkpoint records in this test. It can select that same table
+   to compare the previous approvals. It has no publication or ledger grants.
+   The test suppresses the second insert and verifies that the first did not
+   commit. On retry the original process sees Default alone in both formats,
+   including a single JSON object instead of an array. A fresh Base64 reader
+   agrees. Recovery restores both profiles without changing the subscription
+   URL or the 17 spent and 3 reserved bytes. A delayed replay is refused.
+   The child reads through the
+   separate read-only role. The original fixture owner still publishes the
+   list. A separate publisher role writes the JSON projection, usage proof
+   and ciphertext together. Totals must go from one to exactly two of each,
+   with stable per-format rows and ciphertext and no second debit.
    These are database privilege checks, not OS isolation: the disposable
    server trusts its local socket. The fixed scope and clock, online policy
    and operator records are synthetic. This does not establish a deployed

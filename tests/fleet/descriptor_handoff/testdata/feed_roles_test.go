@@ -54,7 +54,7 @@ func frlExpect(role string) frlWant {
 	case frlReader:
 		return frlWant{usage: frlSchemas, sel: frlReadTable, config: "default_transaction_read_only=on"}
 	case frlAuthority:
-		return frlWant{usage: []string{"fleet_feed"}, ins: []string{"fleet_feed.owner_checkpoint"}}
+		return frlWant{usage: []string{"fleet_feed"}, sel: []string{"fleet_feed.owner_checkpoint"}, ins: []string{"fleet_feed.owner_checkpoint"}}
 	default:
 		return frlWant{usage: []string{"fleet_feed"}, sel: frlPubTables, ins: frlPubTables, exec: []string{frlValidator}}
 	}
@@ -116,7 +116,7 @@ func feedRoles(t *testing.T, ctx context.Context, db *sql.DB) *sql.DB {
 GRANT SELECT ON TABLE ` + strings.Join(frlReadTable, ", ") + ` TO ` + frlReader + `;
 ALTER ROLE ` + frlReader + ` SET default_transaction_read_only = on;
 GRANT USAGE ON SCHEMA fleet_feed TO ` + frlAuthority + `;
-GRANT INSERT ON TABLE fleet_feed.owner_checkpoint TO ` + frlAuthority + `;
+GRANT INSERT, SELECT ON TABLE fleet_feed.owner_checkpoint TO ` + frlAuthority + `;
 GRANT USAGE ON SCHEMA fleet_feed TO ` + frlPublisher + `;
 GRANT INSERT, SELECT ON TABLE ` + strings.Join(frlPubTables, ", ") + ` TO ` + frlPublisher + `;
 GRANT EXECUTE ON FUNCTION ` + frlValidator + ` TO ` + frlPublisher + `;`)
@@ -131,7 +131,7 @@ GRANT EXECUTE ON FUNCTION ` + frlValidator + ` TO ` + frlPublisher + `;`)
 	}
 
 	// 5. Passive session identity check as each role (SELECT only). Only the
-	// authority pool is returned; the parent exercises real reads and inserts.
+	// authority pool (SELECT and INSERT on owner_checkpoint only) is returned; the parent exercises real reads and inserts.
 	readerDB, authorityDB, publisherDB := frlConnect(t, frlReader), frlConnect(t, frlAuthority), frlConnect(t, frlPublisher)
 	for r, p := range map[string]*sql.DB{frlReader: readerDB, frlAuthority: authorityDB, frlPublisher: publisherDB} {
 		frlVerifySession(t, ctx, p, r, r == frlReader)

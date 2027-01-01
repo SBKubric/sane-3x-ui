@@ -15,6 +15,9 @@ import (
 	"github.com/SBKubric/sane-3x-ui/fleet/internal/feed/delivery/vlesslist"
 )
 
+// JSONRepresentation is the reserved representation of the opt-in /json/ feed.
+const JSONRepresentation = "managed-json-v1"
+
 // OwnerSource resolves one authoritative read for the authenticated key. Its
 // receipt, current CE policy, profile bindings and independent EDGE evidence
 // must not come from the snapshot or an earlier delivery. Profiles carry the
@@ -92,13 +95,32 @@ type Config struct {
 // projection, framing and commit. No protected read is shared between requests.
 func New(c Config) http.Handler {
 	c.Query.Protocols = slices.Clone(c.Query.Protocols)
+	if c.Query.Representation == JSONRepresentation {
+		return http.HandlerFunc(refuseNotFound)
+	}
+	return newHandler(c, func(dc delivery.Config) http.Handler { return vlesslist.New(dc, c.EncodeBase64) })
+}
+
+// newJSON is the explicit opt-in JSON framing; the representation is fixed by
+// the caller, never chosen by the request.
+func newJSON(c Config) http.Handler {
+	c.Query.Protocols = slices.Clone(c.Query.Protocols)
+	return newHandler(c, vlesslist.NewJSON)
+}
+
+func newHandler(c Config, build func(delivery.Config) http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		read := requestRead{owner: c.Owner, publications: c.Publication, fragments: c.Fragments}
-		vlesslist.New(delivery.Config{
+		build(delivery.Config{
 			Authenticator: c.Authenticator, Now: c.Now, Query: c.Query,
 			Authority: &read, Snapshot: &read, Resolver: &read,
-		}, c.EncodeBase64).ServeHTTP(w, r)
+		}).ServeHTTP(w, r)
 	})
+}
+
+func refuseNotFound(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store, private")
+	w.WriteHeader(http.StatusNotFound)
 }
 
 type requestRead struct {
